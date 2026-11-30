@@ -43,68 +43,26 @@
   }
 
   function openCalendar() {
-    els.calendarModal.classList.add('open');
-    els.calendarModal.setAttribute('aria-hidden', 'false');
     if (!state.selectedDateKey) {
       state.selectedDateKey = formatDateKey(new Date(state.currentDate.getFullYear(), state.currentDate.getMonth(), 1));
     }
-    const dayEvents = state.events.filter((item) => formatDateKey(item.parsedDate) === state.selectedDateKey);
-    renderCalendar({ extraHeight: dayEvents.length ? 55 : 40 });
+    renderCalendar();
+    els.calendarModal?.show?.();
   }
 
   function closeCalendar() {
-    els.calendarModal.classList.remove('open');
-    els.calendarModal.setAttribute('aria-hidden', 'true');
+    els.calendarModal?.close?.();
   }
 
   function openPoster(eventData) {
     els.eventPosterTitle.textContent = eventData.event || '活动详情';
     els.eventPosterText.textContent = eventData.raw_text || '';
     els.eventPosterImage.src = `./images/${eventData.image}`;
-    els.eventPosterModal.classList.add('open');
-    els.eventPosterModal.setAttribute('aria-hidden', 'false');
+    els.eventPosterModal?.show?.();
   }
 
   function closePoster() {
-    els.eventPosterModal.classList.remove('open');
-    els.eventPosterModal.setAttribute('aria-hidden', 'true');
-  }
-
-  function animateCalendarCardResize(updateFn, options = {}) {
-    const { extraHeight = 0 } = options;
-    const card = els.calendarModal?.querySelector('.calendar-modal-card');
-    if (!card) {
-      updateFn();
-      return;
-    }
-
-    state.modalAnimToken += 1;
-    const token = state.modalAnimToken;
-    const startHeight = card.getBoundingClientRect().height;
-    card.classList.add('resizing');
-    card.style.height = `${startHeight}px`;
-
-    updateFn();
-
-    card.style.height = 'auto';
-    const targetHeight = card.getBoundingClientRect().height + extraHeight;
-    card.style.height = `${startHeight}px`;
-    void card.offsetHeight;
-
-    requestAnimationFrame(() => {
-      if (token !== state.modalAnimToken) return;
-      card.style.height = `${targetHeight}px`;
-    });
-
-    const clear = () => {
-      if (token !== state.modalAnimToken) return;
-      card.style.height = '';
-      card.classList.remove('resizing');
-      card.removeEventListener('transitionend', clear);
-    };
-
-    card.addEventListener('transitionend', clear);
-    setTimeout(clear, 420);
+    els.eventPosterModal?.close?.();
   }
 
   function renderSelectedDayEvents(dateKey, eventMap) {
@@ -131,6 +89,7 @@
         const official = Number(item.offical) === 1;
         return `
           <button class="calendar-event-item ${official ? 'official' : ''}" type="button" data-event-key="${eventKey}" data-date="${dateKey}">
+            <md-ripple></md-ripple>
             <div class="calendar-event-date">${dateKey}</div>
             <div class="calendar-event-name">${item.event || '未命名活动'}</div>
             <div class="calendar-event-text">${item.raw_text || ''}</div>
@@ -140,8 +99,7 @@
       .join('');
   }
 
-  function renderCalendar(options = {}) {
-    animateCalendarCardResize(() => {
+  function renderCalendar() {
     const current = state.currentDate;
     const year = current.getFullYear();
     const month = current.getMonth();
@@ -205,15 +163,11 @@
     }
 
     renderSelectedDayEvents(state.selectedDateKey, eventMap);
-    }, options);
   }
 
   function bindEvents() {
     els.calendarToggleBtn?.addEventListener('click', openCalendar);
     els.calendarModalClose?.addEventListener('click', closeCalendar);
-    els.calendarModal?.addEventListener('click', (e) => {
-      if (e.target === els.calendarModal) closeCalendar();
-    });
 
     els.calendarPrevBtn?.addEventListener('click', () => {
       state.currentDate = new Date(state.currentDate.getFullYear(), state.currentDate.getMonth() - 1, 1);
@@ -255,9 +209,6 @@
     });
 
     els.eventPosterClose?.addEventListener('click', closePoster);
-    els.eventPosterModal?.addEventListener('click', (e) => {
-      if (e.target === els.eventPosterModal) closePoster();
-    });
   }
 
   async function init() {

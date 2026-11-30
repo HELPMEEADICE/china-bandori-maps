@@ -21,12 +21,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://cdn.jsdmirror.com" crossorigin />
+    <link rel="preconnect" href="https://esm.run" crossorigin />
     <link rel="preconnect" href="https://mapapi.enldm.cyou" crossorigin />
     
     <link rel="preload" href="https://cdn.jsdmirror.com/npm/d3@7.9.0/dist/d3.min.js" as="script" fetchpriority="high" />
     <link rel="preload" href="./china.min.js" as="script" fetchpriority="high" />
     <link rel="preload" href="./app.js" as="script" fetchpriority="high" />
     <link rel="dns-prefetch" href="https://cdn.jsdmirror.com" />
+    <link rel="dns-prefetch" href="https://esm.run" />
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
     <link rel="dns-prefetch" href="https://count.getloli.com" />
     <link rel="dns-prefetch" href="https://static.cloudflareinsights.com" />
@@ -36,12 +38,28 @@
       as="style"
       onload="this.onload=null;this.rel='stylesheet'"
     />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
+    />
     <noscript>
       <link
         href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap"
         rel="stylesheet"
       />
     </noscript>
+    <script type="importmap">
+      {
+        "imports": {
+          "@material/web/": "https://esm.run/@material/web/"
+        }
+      }
+    </script>
+    <script type="module">
+      import '@material/web/all.js';
+      import { styles as typescaleStyles } from '@material/web/typography/md-typescale-styles.js';
+      document.adoptedStyleSheets.push(typescaleStyles.styleSheet);
+    </script>
     <link rel="canonical" href="https://mapapi.enldm.cyou/" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
@@ -104,8 +122,9 @@
     <main id="map" role="main">
       <svg id="mapSvg"></svg>
       <section id="introCard" class="md3-card" aria-label="地图介绍">
-        <button id="introCloseBtn" class="intro-action-btn" type="button" aria-label="收起介绍">收起</button>
-        <button id="introExpandBtn" class="intro-expand-btn" type="button" aria-label="展开介绍">简介</button>
+        <md-elevation></md-elevation>
+        <md-filled-tonal-button id="introCloseBtn" class="intro-action-btn" aria-label="收起介绍">收起</md-filled-tonal-button>
+        <md-filled-button id="introExpandBtn" class="intro-expand-btn" aria-label="展开介绍">简介</md-filled-button>
         <h2 id="introTitle" class="card-title">全国邦群地图</h2>
         <img
           id="introLogo"
@@ -125,37 +144,37 @@
         <p class="card-body gpl-text">
           本软件以 GPLv3 进行开源
         </p>
-        <label class="md3-switch" for="invertCtrlSwitch">
-          <input id="invertCtrlSwitch" type="checkbox" />
-          <span class="md3-switch-track"><span class="md3-switch-thumb"></span></span>
-          <span id="invertCtrlLabel" class="md3-switch-label">反转操作（默认关）</span>
-        </label>
-        <label class="md3-switch" for="themeSwitch">
-          <input id="themeSwitch" type="checkbox" />
-          <span class="md3-switch-track"><span class="md3-switch-thumb"></span></span>
-          <span id="themeSwitchLabel" class="md3-switch-label">暗黑模式（跟随系统）</span>
-        </label>
+        <div class="intro-switches">
+          <label class="md3-switch-row" for="invertCtrlSwitch">
+            <md-switch id="invertCtrlSwitch"></md-switch>
+            <span id="invertCtrlLabel" class="md3-switch-label">反转操作（默认关）</span>
+          </label>
+          <label class="md3-switch-row" for="themeSwitch">
+            <md-switch id="themeSwitch"></md-switch>
+            <span id="themeSwitchLabel" class="md3-switch-label">暗黑模式（跟随系统）</span>
+          </label>
+        </div>
 
         <div class="intro-links">
-          <a
+          <md-outlined-button
             class="github-link"
             href="https://github.com/HELPMEEADICE/china-bandori-maps"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub 开源地址"
           >
-            <img src="https://github.githubassets.com/favicons/favicon.svg" alt="GitHub" />
-            <span>开源仓库（求求了给个Star吧😭）</span>
-          </a>
+            <img slot="icon" src="https://github.githubassets.com/favicons/favicon.svg" alt="" width="18" height="18" />
+            开源仓库（求求了给个Star吧😭）
+          </md-outlined-button>
 
-          <button
+          <md-filled-tonal-button
             id="feedbackModalBtn"
             class="feedback-link"
-            type="button"
             aria-label="反馈与杂谈邦群"
           >
+            <md-icon slot="icon">forum</md-icon>
             反馈与杂谈邦群（宣）：1033517952
-          </button>
+          </md-filled-tonal-button>
         </div>
 
         <img
@@ -167,104 +186,136 @@
       </section>
 
       <section id="selectedCard" class="md3-card" aria-label="已选择省份">
+        <md-elevation></md-elevation>
         <h2 id="selectedTitle" class="card-title">全国邦群数据</h2>
         <p id="selectedProvince" class="card-value">加载中...</p>
         <p id="selectedMeta" class="card-body">正在获取最新数据</p>
         <div id="listTools" class="list-tools">
           <div class="search-row">
-            <button id="globalSearchBtn" class="search-mode-btn" type="button" aria-label="全局搜索开关" title="切换全局搜索">
-              <span class="search-icon">⌕</span>
-              <span class="search-label">全局搜索</span>
-            </button>
-            <input id="searchInput" class="md3-input" type="search" placeholder="搜索群名 / 群号" />
+            <md-filter-chip id="globalSearchBtn" label="全局搜索" title="切换全局搜索">
+              <md-icon slot="icon">public</md-icon>
+            </md-filter-chip>
+            <md-outlined-text-field id="searchInput" class="md3-search-field" type="search" label="搜索群名 / 群号" placeholder="输入关键词">
+              <md-icon slot="leading-icon">search</md-icon>
+            </md-outlined-text-field>
           </div>
           <div class="tool-row">
-            <label class="tool-label" for="typeFilter">类型</label>
-            <select id="typeFilter" class="md3-select">
-              <option value="all">全部</option>
-              <option value="region">地区</option>
-              <option value="school">校群</option>
-              <option value="other">其他</option>
-            </select>
+            <md-outlined-select id="typeFilter" class="md3-type-select" label="类型">
+              <md-select-option value="all" selected><div slot="headline">全部</div></md-select-option>
+              <md-select-option value="region"><div slot="headline">地区</div></md-select-option>
+              <md-select-option value="school"><div slot="headline">校群</div></md-select-option>
+              <md-select-option value="other"><div slot="headline">其他</div></md-select-option>
+            </md-outlined-select>
           </div>
-          <div id="sortBar" class="sort-bar" aria-label="排序方式">
-            <button class="sort-btn active" type="button" data-sort="default">默认</button>
-            <button class="sort-btn" type="button" data-sort="time_desc">认证时间 ↓</button>
-            <button class="sort-btn" type="button" data-sort="name_asc">首字母 A→Z</button>
-            <button class="sort-btn" type="button" data-sort="type_asc">类型 A→Z</button>
-          </div>
+          <md-chip-set id="sortBar" class="sort-bar" aria-label="排序方式">
+            <md-filter-chip class="sort-btn" data-sort="default" label="默认" selected></md-filter-chip>
+            <md-filter-chip class="sort-btn" data-sort="time_desc" label="认证时间 ↓"></md-filter-chip>
+            <md-filter-chip class="sort-btn" data-sort="name_asc" label="首字母 A→Z"></md-filter-chip>
+            <md-filter-chip class="sort-btn" data-sort="type_asc" label="类型 A→Z"></md-filter-chip>
+          </md-chip-set>
         </div>
         <div id="groupList" class="group-list"></div>
       </section>
 
-      <button id="overseasToggleBtn" class="md3-btn md3-btn-tonal side-toggle-btn" type="button">国外</button>
-      <button id="nonRegionalToggleBtn" class="md3-btn md3-btn-tonal side-toggle-btn secondary-toggle-btn" type="button">非地区</button>
-      <button id="calendarToggleBtn" class="md3-btn md3-btn-tonal side-toggle-btn tertiary-toggle-btn" type="button">活动日历</button>
+      <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn">
+        <md-icon slot="icon">flight</md-icon>
+        国外
+      </md-filled-tonal-button>
+      <md-filled-tonal-button id="nonRegionalToggleBtn" class="side-toggle-btn secondary-toggle-btn">
+        <md-icon slot="icon">groups</md-icon>
+        非地区
+      </md-filled-tonal-button>
+      <md-filled-tonal-button id="calendarToggleBtn" class="side-toggle-btn tertiary-toggle-btn">
+        <md-icon slot="icon">calendar_month</md-icon>
+        活动日历
+      </md-filled-tonal-button>
       <div id="mobileSheetHandle" class="mobile-sheet-handle" aria-hidden="true">
         <span class="mobile-sheet-bar"></span>
       </div>
 
       <section id="controlCard" class="md3-card" aria-label="地图控件">
+        <md-elevation></md-elevation>
         <h2 class="card-title">地图控件</h2>
         <div class="control-row">
-          <button id="zoomInBtn" class="md3-btn" type="button">放大</button>
-          <button id="zoomOutBtn" class="md3-btn" type="button">缩小</button>
-          <button id="resetViewBtn" class="md3-btn md3-btn-tonal" type="button">重置</button>
+          <md-filled-button id="zoomInBtn">
+            <md-icon slot="icon">zoom_in</md-icon>
+            放大
+          </md-filled-button>
+          <md-filled-button id="zoomOutBtn">
+            <md-icon slot="icon">zoom_out</md-icon>
+            缩小
+          </md-filled-button>
+          <md-filled-tonal-button id="resetViewBtn">
+            <md-icon slot="icon">restart_alt</md-icon>
+            <span class="btn-label">重置</span>
+          </md-filled-tonal-button>
         </div>
       </section>
 
-      <div id="badgeBubble" class="map-bubble" aria-live="polite"></div>
+      <div id="badgeBubble" class="map-bubble" aria-live="polite">
+        <md-elevation></md-elevation>
+      </div>
 
-      <div id="feedbackModal" class="feedback-modal" aria-hidden="true">
-        <div class="feedback-modal-card" role="dialog" aria-modal="true" aria-label="反馈群二维码">
-          <button id="feedbackModalClose" class="feedback-modal-close" type="button" aria-label="关闭">×</button>
+      <md-dialog id="feedbackModal" class="md3-dialog" aria-label="反馈群二维码">
+        <div slot="headline" class="dialog-headline">
+          <span>反馈与杂谈邦群</span>
+          <md-icon-button id="feedbackModalClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+        </div>
+        <div slot="content" class="dialog-content">
           <img src="./qrcode.webp" alt="反馈群二维码" class="feedback-modal-image" loading="lazy" />
-          <a
+        </div>
+        <div slot="actions">
+          <md-filled-button
             href="https://qm.qq.com/q/RI7DjFYeUE"
             target="_blank"
             rel="noopener noreferrer"
-            class="feedback-modal-link"
           >
+            <md-icon slot="icon">open_in_new</md-icon>
             前往加群链接
-          </a>
+          </md-filled-button>
         </div>
-      </div>
+      </md-dialog>
 
-      <div id="easterModal" class="easter-modal" aria-hidden="true">
-        <div class="easter-modal-card" role="dialog" aria-modal="true" aria-label="彩蛋内容">
-          <button id="easterModalClose" class="easter-modal-close" type="button" aria-label="关闭">×</button>
-          <h3 class="easter-title">ksm...我的ksm...</h3>
+      <md-dialog id="easterModal" class="md3-dialog" aria-label="彩蛋内容">
+        <div slot="headline" class="dialog-headline">
+          <span class="easter-title">ksm...我的ksm...</span>
+          <md-icon-button id="easterModalClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+        </div>
+        <div slot="content" class="dialog-content">
           <p id="easterText" class="easter-text"></p>
         </div>
-      </div>
+      </md-dialog>
 
-      <div id="calendarModal" class="calendar-modal" aria-hidden="true">
-        <div class="calendar-modal-card" role="dialog" aria-modal="true" aria-label="活动日历">
-          <button id="calendarModalClose" class="calendar-modal-close" type="button" aria-label="关闭">×</button>
-          <div class="calendar-modal-scroll">
-            <div class="calendar-header">
-              <button id="calendarPrevBtn" class="calendar-nav-btn" type="button">‹</button>
-              <h3 id="calendarTitle" class="calendar-title">活动日历</h3>
-              <button id="calendarNextBtn" class="calendar-nav-btn" type="button">›</button>
-            </div>
-            <div id="calendarGrid" class="calendar-grid"></div>
-            <div id="calendarEventList" class="calendar-event-list"></div>
+      <md-dialog id="calendarModal" class="md3-dialog calendar-dialog" aria-label="活动日历">
+        <div slot="headline" class="dialog-headline">
+          <div class="calendar-header">
+            <md-icon-button id="calendarPrevBtn" aria-label="上个月"><md-icon>chevron_left</md-icon></md-icon-button>
+            <h3 id="calendarTitle" class="calendar-title">活动日历</h3>
+            <md-icon-button id="calendarNextBtn" aria-label="下个月"><md-icon>chevron_right</md-icon></md-icon-button>
           </div>
+          <md-icon-button id="calendarModalClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
         </div>
-      </div>
-
-      <div id="eventPosterModal" class="event-poster-modal" aria-hidden="true">
-        <div class="event-poster-card" role="dialog" aria-modal="true" aria-label="活动宣传图">
-          <button id="eventPosterClose" class="event-poster-close" type="button" aria-label="关闭">×</button>
-          <div class="event-poster-scroll">
-            <h3 id="eventPosterTitle" class="event-poster-title"></h3>
-            <img id="eventPosterImage" class="event-poster-image" alt="活动宣传图" loading="lazy" />
-            <p id="eventPosterText" class="event-poster-text"></p>
-          </div>
+        <div slot="content" class="dialog-content calendar-modal-scroll">
+          <div id="calendarGrid" class="calendar-grid"></div>
+          <div id="calendarEventList" class="calendar-event-list"></div>
         </div>
-      </div>
+      </md-dialog>
 
-      <button id="refreshApiBtn" class="context-refresh-btn" type="button">刷新数据</button>
+      <md-dialog id="eventPosterModal" class="md3-dialog poster-dialog" aria-label="活动宣传图">
+        <div slot="headline" class="dialog-headline">
+          <span id="eventPosterTitle" class="event-poster-title">活动详情</span>
+          <md-icon-button id="eventPosterClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+        </div>
+        <div slot="content" class="dialog-content event-poster-scroll">
+          <img id="eventPosterImage" class="event-poster-image" alt="活动宣传图" loading="lazy" />
+          <p id="eventPosterText" class="event-poster-text"></p>
+        </div>
+      </md-dialog>
+
+      <md-filled-button id="refreshApiBtn" class="context-refresh-btn">
+        <md-icon slot="icon">refresh</md-icon>
+        <span class="btn-label">刷新数据</span>
+      </md-filled-button>
 
       <div id="tooltip"></div>
     </main>

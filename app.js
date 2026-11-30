@@ -163,7 +163,7 @@ function updateThemeSwitchUI() {
   const themeSwitch = document.getElementById('themeSwitch');
   const label = document.getElementById('themeSwitchLabel');
   const effectiveTheme = getPreferredTheme();
-  if (themeSwitch) themeSwitch.checked = effectiveTheme === 'dark';
+  if (themeSwitch) themeSwitch.selected = effectiveTheme === 'dark';
   if (label) {
     label.textContent = State.themePreference === 'system'
       ? `暗黑模式（跟随系统：${effectiveTheme === 'dark' ? '开' : '关'}）`
@@ -268,6 +268,7 @@ function setGlobalSearchEnabled(enabled, options = { resetToDefault: false }) {
   const btn = document.getElementById('globalSearchBtn');
   
   if (btn) {
+    btn.selected = State.globalSearchEnabled;
     btn.classList.toggle('active', State.globalSearchEnabled);
     btn.setAttribute('aria-pressed', State.globalSearchEnabled ? 'true' : 'false');
   }
@@ -306,8 +307,9 @@ function updateSortButtonView() {
     const targetConfig = config[key.split('_')[0] + (key.includes('desc') ? '_desc' : (key === 'default' ? '' : '_asc'))] || config[key];
     
     if (targetConfig) {
-      btn.textContent = targetConfig.text;
-      if (targetConfig.active) btn.classList.add('active');
+      btn.label = targetConfig.text;
+      btn.selected = targetConfig.active;
+      btn.classList.toggle('active', targetConfig.active);
       btn.setAttribute('data-sort', targetConfig.next);
     }
   });
@@ -380,7 +382,7 @@ function renderGroupList(rows) {
           </div>
         <div class="group-info-row">
           <p class="${infoClass}" ${infoAttrs}>${info}</p>
-          <button class="copy-btn" ${buttonAttrs} type="button">${actionText}</button>
+          <md-filled-tonal-button class="copy-btn" ${buttonAttrs}>${actionText}</md-filled-tonal-button>
         </div>
         <p class="group-meta">${verifyMeta}</p>
       </article>
@@ -521,6 +523,7 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
   }
 
   bubble.innerHTML = `
+    <md-elevation></md-elevation>
     <div class="map-bubble-scroll">
       <h3 class="map-bubble-title">${Utils.escapeHTML(provinceName)} · ${rows.length} 个群</h3>
       ${rows.slice(0, 12).map(item => `
@@ -841,8 +844,9 @@ function bindAllStaticEvents() {
       State.developerModeEnabled = !State.developerModeEnabled;
       State.resetClickBurstCount = 0;
       const btn = document.getElementById('resetViewBtn');
-      if(btn) {
-         btn.textContent = State.developerModeEnabled ? '重置（开发者）' : '重置';
+      if (btn) {
+         const labelEl = btn.querySelector('.btn-label') || btn;
+         labelEl.textContent = State.developerModeEnabled ? '重置（开发者）' : '重置';
          btn.title = State.developerModeEnabled ? '允许右键' : '禁止右键';
       }
     }
@@ -870,11 +874,6 @@ function bindAllStaticEvents() {
     State.mapViewState?.g.selectAll('.province').classed('selected', false);
   });
 
-  document.getElementById('calendarToggleBtn')?.addEventListener('click', () => {
-    document.getElementById('calendarModal')?.classList.add('open');
-    document.getElementById('calendarModal')?.setAttribute('aria-hidden', 'false');
-  });
-
   // 5. 点击空白处关闭气泡
   document.getElementById('map')?.addEventListener('click', (e) => {
     if (!e.target.closest('#badgeBubble') && !e.target.closest('.count-badge')) hideMapBubble();
@@ -883,11 +882,12 @@ function bindAllStaticEvents() {
   // 6. 刷新数据
   const refreshBtn = document.getElementById('refreshApiBtn');
   refreshBtn?.addEventListener('click', async () => {
-    refreshBtn.textContent = '刷新中...';
+    const labelEl = refreshBtn.querySelector('.btn-label') || refreshBtn;
+    labelEl.textContent = '刷新中...';
     refreshBtn.disabled = true;
     await reloadBandoriData();
     refreshBtn.disabled = false;
-    refreshBtn.textContent = '刷新数据';
+    labelEl.textContent = '刷新数据';
     refreshBtn.classList.remove('show');
   });
 
@@ -897,9 +897,9 @@ function bindAllStaticEvents() {
   
   const invertSwitch = document.getElementById('invertCtrlSwitch');
   invertSwitch?.addEventListener('change', () => {
-    State.invertCtrlBubble = !!invertSwitch.checked;
+    State.invertCtrlBubble = !!invertSwitch.selected;
     const label = document.getElementById('invertCtrlLabel');
-    if(label) label.textContent = State.invertCtrlBubble ? '反转操作（已开启）' : '反转操作（默认关）';
+    if (label) label.textContent = State.invertCtrlBubble ? '反转操作（已开启）' : '反转操作（默认关）';
   });
 
   const themeSwitch = document.getElementById('themeSwitch');
@@ -915,9 +915,8 @@ function bindAllStaticEvents() {
   });
 
   const feedbackModal = document.getElementById('feedbackModal');
-  document.getElementById('feedbackModalBtn')?.addEventListener('click', () => { feedbackModal?.classList.add('open'); feedbackModal?.setAttribute('aria-hidden', 'false'); });
-  document.getElementById('feedbackModalClose')?.addEventListener('click', () => { feedbackModal?.classList.remove('open'); feedbackModal?.setAttribute('aria-hidden', 'true'); });
-  feedbackModal?.addEventListener('click', (e) => { if (e.target === feedbackModal) feedbackModal.classList.remove('open'); });
+  document.getElementById('feedbackModalBtn')?.addEventListener('click', () => feedbackModal?.show?.());
+  document.getElementById('feedbackModalClose')?.addEventListener('click', () => feedbackModal?.close?.());
 
   // 8. 右键菜单拦截
   document.addEventListener('contextmenu', (e) => {
@@ -958,10 +957,10 @@ function bindAllStaticEvents() {
       easterClickCount = 0;
       const modal = document.getElementById('easterModal');
       document.getElementById('easterText').textContent = '又到了深夜，我又开始想念户山香澄了。他们都说二次元是假的，但我知道，ksm那句キラキラドキドキ划破次元壁击中我心脏的时候，那种痛觉是真实的。没有ksm的氧气是涩的，没有ksm的太阳是暗的。我现在只要一闭上眼，满脑子全都是星星。医生说我病了，我说对，我得了没有ksm就会死掉的病。如果这个世界上只剩下最后一点星光，那一定是ksm在唱歌。嘿嘿……ksm……我的星星……🤤'; // 简略，不影响逻辑
-      modal?.classList.add('open');
+      modal?.show?.();
     }
   });
-  document.getElementById('easterModalClose')?.addEventListener('click', () => document.getElementById('easterModal')?.classList.remove('open'));
+  document.getElementById('easterModalClose')?.addEventListener('click', () => document.getElementById('easterModal')?.close?.());
 
   // 10. 移动端防缩放与边缘回弹 (Passive 事件优化)
   document.addEventListener('touchmove', (e) => { if (Utils.isMobileViewport() && e.touches.length >= 2 && !e.target.closest('#map')) e.preventDefault(); }, { passive: false });
