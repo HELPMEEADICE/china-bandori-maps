@@ -123,66 +123,88 @@
       <svg id="mapSvg"></svg>
       <section id="introCard" class="md3-card" aria-label="地图介绍">
         <md-elevation></md-elevation>
-        <md-filled-tonal-button id="introCloseBtn" class="intro-action-btn" aria-label="收起介绍">收起</md-filled-tonal-button>
-        <md-filled-button id="introExpandBtn" class="intro-expand-btn" aria-label="展开介绍">简介</md-filled-button>
-        <h2 id="introTitle" class="card-title">全国邦群地图</h2>
-        <img
-          id="introLogo"
-          src="./BanG_Dream!_logo.svg"
-          alt="BanG Dream! Logo"
-          width="640"
-          height="196"
-          fetchpriority="high"
-          decoding="async"
-        />
-        <p class="card-body">
-          本网站用于聚合展示全国各省及海外地区的 BanG Dream! 群聊信息，支持地图缩放、拖拽、分省查看、国外切换与一键复制群号，帮助同好快速找到组织。
-        </p>
-        <p class="card-body">
-         API 来自 EnlDM，基于 CC-BY 4.0 发布
-        </p>
-        <p class="card-body gpl-text">
-          本软件以 GPLv3 进行开源
-        </p>
-        <div class="intro-switches">
-          <label class="md3-switch-row" for="invertCtrlSwitch">
-            <md-switch id="invertCtrlSwitch"></md-switch>
-            <span id="invertCtrlLabel" class="md3-switch-label">反转操作（默认关）</span>
-          </label>
-          <label class="md3-switch-row" for="themeSwitch">
-            <md-switch id="themeSwitch"></md-switch>
-            <span id="themeSwitchLabel" class="md3-switch-label">暗黑模式（跟随系统）</span>
-          </label>
+        <div class="intro-surface-clip">
+          <div id="introCardContent" class="intro-card-content">
+            <div class="intro-card-header">
+              <h2 id="introTitle" class="card-title">全国邦群地图</h2>
+              <md-filled-tonal-button id="introCloseBtn" class="intro-action-btn" aria-label="收起介绍" aria-expanded="true">
+                <md-icon slot="icon">chevron_left</md-icon>
+                收起
+              </md-filled-tonal-button>
+            </div>
+            <img
+              id="introLogo"
+              src="./BanG_Dream!_logo.svg"
+              alt="BanG Dream! Logo"
+              width="640"
+              height="196"
+              fetchpriority="high"
+              decoding="async"
+            />
+            <p class="card-body">
+              本网站用于聚合展示全国各省及海外地区的 BanG Dream! 群聊信息，支持地图缩放、拖拽、分省查看、国外切换与一键复制群号，帮助同好快速找到组织。
+            </p>
+            <p class="card-body">
+             API 来自 EnlDM，基于 CC-BY 4.0 发布
+            </p>
+            <p class="card-body gpl-text">
+              本软件以 GPLv3 进行开源
+            </p>
+            <div class="intro-switches">
+              <label class="md3-switch-row" for="invertCtrlSwitch">
+                <md-switch id="invertCtrlSwitch"></md-switch>
+                <span id="invertCtrlLabel" class="md3-switch-label">反转操作（默认关）</span>
+              </label>
+              <label class="md3-switch-row" for="themeSwitch">
+                <md-switch id="themeSwitch"></md-switch>
+                <span id="themeSwitchLabel" class="md3-switch-label">暗黑模式（跟随系统）</span>
+              </label>
+            </div>
+
+            <div class="intro-links">
+              <md-outlined-button
+                class="github-link"
+                href="https://github.com/HELPMEEADICE/china-bandori-maps"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub 开源地址"
+              >
+                <img slot="icon" src="https://github.githubassets.com/favicons/favicon.svg" alt="" width="18" height="18" />
+                开源仓库（求求了给个Star吧😭）
+              </md-outlined-button>
+
+              <md-filled-tonal-button
+                id="feedbackModalBtn"
+                class="feedback-link"
+                aria-label="反馈与杂谈邦群"
+              >
+                <md-icon slot="icon">forum</md-icon>
+                反馈与杂谈邦群（宣）：1033517952
+              </md-filled-tonal-button>
+            </div>
+
+            <img
+              id="introCounter"
+              src="https://count.getloli.com/get/@HELPMEEADICE-Bandori-Web"
+              alt="访问计数器"
+              loading="lazy"
+            />
+          </div>
         </div>
-
-        <div class="intro-links">
-          <md-outlined-button
-            class="github-link"
-            href="https://github.com/HELPMEEADICE/china-bandori-maps"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="GitHub 开源地址"
-          >
-            <img slot="icon" src="https://github.githubassets.com/favicons/favicon.svg" alt="" width="18" height="18" />
-            开源仓库（求求了给个Star吧😭）
-          </md-outlined-button>
-
-          <md-filled-tonal-button
-            id="feedbackModalBtn"
-            class="feedback-link"
-            aria-label="反馈与杂谈邦群"
-          >
-            <md-icon slot="icon">forum</md-icon>
-            反馈与杂谈邦群（宣）：1033517952
-          </md-filled-tonal-button>
-        </div>
-
-        <img
-          id="introCounter"
-          src="https://count.getloli.com/get/@HELPMEEADICE-Bandori-Web"
-          alt="访问计数器"
-          loading="lazy"
-        />
+        <button
+          id="introExpandBtn"
+          class="intro-expand-btn"
+          type="button"
+          aria-label="展开简介"
+          aria-expanded="false"
+          aria-hidden="true"
+          tabindex="-1"
+        >
+          <md-ripple></md-ripple>
+          <md-focus-ring></md-focus-ring>
+          <md-icon class="intro-expand-icon" aria-hidden="true">chevron_right</md-icon>
+          <span class="intro-expand-label">简介</span>
+        </button>
       </section>
 
       <section id="selectedCard" class="md3-card" aria-label="已选择省份">

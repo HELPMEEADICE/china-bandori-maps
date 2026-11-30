@@ -303,32 +303,94 @@ body {
 
 /* ================== 左上角介绍卡片 ================== */
 #introCard {
+  --intro-expanded-width: min(360px, calc(100vw - 32px));
   top: 16px;
   left: 16px;
+  width: var(--intro-expanded-width);
+  padding: 0;
+  overflow: visible;
+  transition: width 380ms var(--ease-standard),
+    height 420ms var(--ease-standard),
+    border-radius 380ms var(--ease-standard),
+    background-color 280ms var(--ease-standard),
+    border-color 240ms var(--ease-standard),
+    transform 220ms var(--ease-spring);
+}
+
+#introCard.intro-measuring,
+#introCard.intro-measuring *,
+#introCard.intro-instant,
+#introCard.intro-instant * {
+  transition: none !important;
+}
+
+.intro-surface-clip {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.intro-card-content {
+  width: var(--intro-expanded-width);
   max-height: calc(100vh - 144px);
+  padding: 16px 18px;
   overflow-y: auto;
-  transition: transform 380ms var(--ease-spring);
+  overflow-x: hidden;
+  transform-origin: top left;
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0) scale(1);
+  transition: opacity 240ms ease 90ms,
+    transform 360ms var(--ease-spring) 50ms,
+    visibility 0ms;
+}
+
+#introCard.intro-animating .intro-card-content {
+  overflow: hidden;
 }
 
 #introCard.collapsed {
-  transform: translateX(calc(-100% + 72px));
+  width: 44px;
+  height: 92px;
+  border-radius: 22px;
+  background: var(--md-sys-color-primary-container);
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
+  --md-elevation-level: 3;
 }
 
-#introCard.collapsed .card-title,
-#introCard.collapsed .card-body,
-#introCard.collapsed .gpl-text,
-#introCard.collapsed .intro-switches,
-#introCard.collapsed .intro-links,
-#introCard.collapsed #introLogo,
-#introCard.collapsed #introCounter {
+#introCard.collapsed:not(.intro-animating):hover {
+  transform: translateY(-1px);
+  --md-elevation-level: 4;
+}
+
+#introCard.collapsed:not(.intro-animating):active {
+  transform: scale(0.96);
+}
+
+#introCard.collapsed .intro-card-content {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transform: translateX(-14px) scale(0.95);
+  transition: opacity 140ms ease,
+    transform 200ms var(--ease-standard),
+    visibility 0ms linear 140ms;
+}
+
+.intro-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 #introCard .card-title {
   font-size: 28px;
   line-height: 1.2;
-  margin-bottom: 10px;
+  margin: 0;
 }
 
 #introLogo {
@@ -353,28 +415,82 @@ body {
   margin-bottom: 4px;
 }
 
-.intro-action-btn,
+.intro-action-btn {
+  flex-shrink: 0;
+  --md-filled-tonal-button-container-height: 32px;
+  --md-filled-tonal-button-leading-space: 10px;
+  --md-filled-tonal-button-trailing-space: 14px;
+  --md-filled-tonal-button-icon-size: 18px;
+}
+
 .intro-expand-btn {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  --md-filled-tonal-button-container-height: 32px;
-  --md-filled-button-container-height: 32px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 8px 4px;
+  border: none;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--md-sys-color-on-primary-container);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  --md-ripple-hover-color: var(--md-sys-color-on-primary-container);
+  --md-ripple-pressed-color: var(--md-sys-color-on-primary-container);
+  --md-focus-ring-shape-start-start: 22px;
+  --md-focus-ring-shape-start-end: 22px;
+  --md-focus-ring-shape-end-end: 22px;
+  --md-focus-ring-shape-end-start: 22px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(0.84);
+  transition: opacity 110ms ease,
+    transform 140ms ease,
+    visibility 0ms linear 110ms;
 }
 
-.intro-expand-btn {
-  opacity: 0;
-  pointer-events: none;
+.intro-expand-btn:focus-visible {
+  outline: none;
 }
 
-#introCard.collapsed .intro-action-btn {
-  opacity: 0;
-  pointer-events: none;
+.intro-expand-icon {
+  font-size: 18px;
+  --md-icon-size: 18px;
+  line-height: 1;
+  transition: transform 220ms var(--ease-spring);
+}
+
+.intro-expand-label {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 3px;
+  padding-top: 3px;
 }
 
 #introCard.collapsed .intro-expand-btn {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transform: scale(1);
+  transition: opacity 220ms ease 140ms,
+    transform 300ms var(--ease-spring) 120ms,
+    visibility 0ms;
+}
+
+#introCard.collapsed:not(.intro-animating):hover .intro-expand-icon {
+  transform: translateX(1.5px);
 }
 
 .intro-links {
@@ -1000,14 +1116,38 @@ body {
   }
 
   #introCard {
+    --intro-expanded-width: calc(100vw - 16px);
     top: 8px;
     left: 8px;
-    width: calc(100vw - 16px);
-    max-height: 40vh;
-    overflow: auto;
+    width: var(--intro-expanded-width);
+    padding: 0;
+    border-radius: 20px;
   }
 
-  #introCard.collapsed { transform: translateX(calc(-100% + 68px)); }
+  .intro-card-content {
+    max-height: 40vh;
+    padding: 12px;
+  }
+
+  #introCard.collapsed {
+    width: 40px;
+    height: 84px;
+    border-radius: 20px;
+  }
+
+  .intro-expand-btn {
+    --md-focus-ring-shape-start-start: 20px;
+    --md-focus-ring-shape-start-end: 20px;
+    --md-focus-ring-shape-end-end: 20px;
+    --md-focus-ring-shape-end-start: 20px;
+  }
+
+  .intro-expand-label {
+    font-size: 12px;
+    letter-spacing: 2px;
+    padding-top: 2px;
+  }
+
   #introCard .card-title { font-size: 20px; }
   #introLogo { margin-bottom: 8px; }
   #introCard .card-body { font-size: 14px; }
@@ -1073,4 +1213,14 @@ body {
 @media (max-width: 420px) {
   #introCard .card-title { font-size: 18px; }
   #introCard .card-body { font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #introCard,
+  .intro-card-content,
+  .intro-expand-btn,
+  .intro-expand-icon {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
 }

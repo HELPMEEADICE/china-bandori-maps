@@ -17,6 +17,9 @@ const State = {
   
   // UI 状态
   selectedCardAnimToken: 0,
+  introAnimToken: 0,
+  introCleanupCancel: null,
+  lastMobileViewport: null,
   activeBubbleState: null,
   bubbleAnimToken: 0,
   invertCtrlBubble: false,
@@ -98,8 +101,11 @@ function applyMobileModeLayout() {
 
   const nonRegionalBtn = document.getElementById('nonRegionalToggleBtn');
   const calendarBtn = document.getElementById('calendarToggleBtn');
+  const isMobile = Utils.isMobileViewport();
+  const viewportChanged = State.lastMobileViewport !== isMobile;
+  State.lastMobileViewport = isMobile;
 
-  if (Utils.isMobileViewport()) {
+  if (isMobile) {
     if (els.overseasBtn.parentElement !== els.selectedCard || els.sheetHandle.parentElement !== els.selectedCard) {
       els.selectedCard.insertBefore(els.sheetHandle, els.selectedCard.firstChild);
       els.selectedCard.insertBefore(els.overseasBtn, els.sheetHandle.nextSibling);
@@ -114,7 +120,9 @@ function applyMobileModeLayout() {
     nonRegionalBtn?.classList.add('mobile-inside');
     calendarBtn?.classList.add('mobile-inside');
     els.controlCard.classList.add('mobile-hidden');
-    els.introCard.classList.add('collapsed');
+    if (viewportChanged) {
+      setIntroCollapsed(true, { animate: false });
+    }
 
     if (State.mobileSheetHeightPx) {
       els.selectedCard.style.height = `${State.mobileSheetHeightPx}px`;
@@ -450,6 +458,117 @@ function showProvinceDetails(provinceName) {
 // ==========================================
 // 4. 动画与气泡交互 (Animations & Bubble)
 // ==========================================
+function syncIntroA11y(isCollapsed) {
+  const closeBtn = document.getElementById('introCloseBtn');
+  const expandBtn = document.getElementById('introExpandBtn');
+  const content = document.getElementById('introCardContent');
+
+  if (closeBtn) closeBtn.setAttribute('aria-expanded', String(!isCollapsed));
+  if (expandBtn) {
+    expandBtn.setAttribute('aria-expanded', String(isCollapsed));
+    expandBtn.setAttribute('aria-hidden', String(!isCollapsed));
+    expandBtn.tabIndex = isCollapsed ? 0 : -1;
+  }
+  if (content) {
+    content.inert = isCollapsed;
+    content.setAttribute('aria-hidden', String(isCollapsed));
+  }
+}
+
+function setIntroCollapsed(shouldCollapse, { animate = true } = {}) {
+  const card = document.getElementById('introCard');
+  if (!card) return;
+
+  const isCurrentlyCollapsed = card.classList.contains('collapsed');
+  const isAnimating = card.classList.contains('intro-animating');
+  if (isCurrentlyCollapsed === shouldCollapse && !isAnimating) {
+    syncIntroA11y(shouldCollapse);
+    return;
+  }
+
+  State.introAnimToken++;
+  const myToken = State.introAnimToken;
+
+  if (typeof State.introCleanupCancel === 'function') {
+    State.introCleanupCancel();
+    State.introCleanupCancel = null;
+  }
+
+  if (!animate) {
+    card.classList.add('intro-instant');
+    card.classList.remove('intro-animating');
+    card.classList.toggle('collapsed', shouldCollapse);
+    card.style.width = '';
+    card.style.height = '';
+    syncIntroA11y(shouldCollapse);
+    void card.offsetHeight;
+    card.classList.remove('intro-instant');
+    return;
+  }
+
+  const startRect = card.getBoundingClientRect();
+  card.classList.add('intro-measuring', 'intro-animating');
+
+  let targetWidth = '';
+  let targetHeight = '';
+  let targetHeightNum = shouldCollapse ? (Utils.isMobileViewport() ? 84 : 92) : 0;
+
+  if (!shouldCollapse) {
+    const wasCollapsed = card.classList.contains('collapsed');
+    card.classList.remove('collapsed');
+    card.style.width = '';
+    card.style.height = '';
+    const targetRect = card.getBoundingClientRect();
+    targetWidth = `${targetRect.width}px`;
+    targetHeight = `${targetRect.height}px`;
+    targetHeightNum = targetRect.height;
+    if (wasCollapsed) card.classList.add('collapsed');
+  }
+
+  card.style.width = `${startRect.width}px`;
+  card.style.height = `${startRect.height}px`;
+  void card.offsetHeight;
+  card.classList.remove('intro-measuring');
+
+  syncIntroA11y(shouldCollapse);
+
+  requestAnimationFrame(() => {
+    if (myToken !== State.introAnimToken) return;
+    card.classList.toggle('collapsed', shouldCollapse);
+    card.style.width = targetWidth;
+    card.style.height = targetHeight;
+
+    let finished = false;
+    let fallbackTimer = null;
+
+    const cleanup = (e) => {
+      if (e) {
+        if (e.target !== card) return;
+        const expectedProp = Math.abs(startRect.height - targetHeightNum) >= 1 ? 'height' : 'width';
+        if (e.propertyName !== expectedProp) return;
+      }
+      if (finished) return;
+      finished = true;
+      clearTimeout(fallbackTimer);
+      card.removeEventListener('transitionend', cleanup);
+      if (myToken !== State.introAnimToken) return;
+      State.introCleanupCancel = null;
+      card.style.width = '';
+      card.style.height = '';
+      card.classList.remove('intro-animating');
+    };
+
+    State.introCleanupCancel = () => {
+      finished = true;
+      clearTimeout(fallbackTimer);
+      card.removeEventListener('transitionend', cleanup);
+    };
+
+    card.addEventListener('transitionend', cleanup);
+    fallbackTimer = setTimeout(() => cleanup(), 1200);
+  });
+}
+
 function animateSelectedCardUpdate(updateFn) {
   const card = document.getElementById('selectedCard');
   if (!card) return updateFn();
@@ -892,8 +1011,8 @@ function bindAllStaticEvents() {
   });
 
   // 7. Intro 与反馈模态框
-  document.getElementById('introCloseBtn')?.addEventListener('click', () => document.getElementById('introCard')?.classList.add('collapsed'));
-  document.getElementById('introExpandBtn')?.addEventListener('click', () => document.getElementById('introCard')?.classList.remove('collapsed'));
+  document.getElementById('introCloseBtn')?.addEventListener('click', () => setIntroCollapsed(true));
+  document.getElementById('introExpandBtn')?.addEventListener('click', () => setIntroCollapsed(false));
   
   const invertSwitch = document.getElementById('invertCtrlSwitch');
   invertSwitch?.addEventListener('change', () => {
@@ -975,6 +1094,7 @@ async function init() {
   bindAllStaticEvents(); // 仅绑定一次
   bindMobileSheetResize();
   applyMobileModeLayout();
+  syncIntroA11y(document.getElementById('introCard')?.classList.contains('collapsed') || false);
   await reloadBandoriData();
 }
 
