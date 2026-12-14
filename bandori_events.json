@@ -135,6 +135,94 @@
             "project": "bandori",
             "image": "",
             "offical": 0
+        },
+        {
+            "event": "武汉·BanGDream 同人ONLY 3RD DAY1",
+            "date": "2026-12-19",
+            "raw_text": "湖北武汉 · 武汉 MAO Livehouse（通城印巷 7 号楼 L3-4）｜11:00–22:00",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
+        },
+        {
+            "event": "武汉·BanGDream 同人ONLY 3RD DAY2",
+            "date": "2026-12-20",
+            "raw_text": "湖北武汉 · 昙华林旅岛营地（武昌区昙华林三期山顶）｜13:00–21:30",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
+        },
+        {
+            "event": "上海·MyGO!!!!! × Ave Mujica × animate cafe",
+            "date": "2026-12-25",
+            "raw_text": "静安大悦城北座 N809-1｜联动开幕，持续至 2027 年 1 月 26 日",
+            "project": "bandori",
+            "image": "",
+            "offical": 1
+        },
+        {
+            "event": "广州·MyGO!!!!! × Ave Mujica × animate cafe",
+            "date": "2026-12-25",
+            "raw_text": "动漫星城广场东区负二层 E2017–2018 铺｜联动开幕，持续至 2027 年 1 月 26 日",
+            "project": "bandori",
+            "image": "",
+            "offical": 1
+        },
+        {
+            "event": "北京·MyGO!!!!! × Ave Mujica × animate cafe",
+            "date": "2026-12-25",
+            "raw_text": "海淀大街 5 号 5°LAB 地下二层 LG2-16 室｜联动开幕，持续至 2027 年 1 月 26 日",
+            "project": "bandori",
+            "image": "",
+            "offical": 1
+        },
+        {
+            "event": "深圳·MyGO!!!!! × Ave Mujica × animate cafe",
+            "date": "2026-12-25",
+            "raw_text": "福华一路 1 号大中华·BitCity 次元小镇 GF-020A｜联动开幕，持续至 2027 年 1 月 26 日",
+            "project": "bandori",
+            "image": "",
+            "offical": 1
+        },
+        {
+            "event": "武汉·MyGO!!!!! × Ave Mujica × animate cafe",
+            "date": "2026-12-25",
+            "raw_text": "江岸区潮流盒子 x118 L604｜联动开幕，持续至 2027 年 1 月 26 日",
+            "project": "bandori",
+            "image": "",
+            "offical": 1
+        },
+        {
+            "event": "重庆·MyGO!!!!! × Ave Mujica × animate cafe",
+            "date": "2026-12-25",
+            "raw_text": "江北区重百造梦场 L3-01｜联动开幕，持续至 2027 年 1 月 26 日",
+            "project": "bandori",
+            "image": "",
+            "offical": 1
+        },
+        {
+            "event": "厦门·BangDream同人Only2.1",
+            "date": "2027-01-02",
+            "raw_text": "福建厦门 · Ovogo 旺来现场（华美空间店）｜12:00–19:00",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
+        },
+        {
+            "event": "杭州·沪杭对邦 BanG Dream 同人 ONLY",
+            "date": "2027-01-09",
+            "raw_text": "浙江杭州 · OZ MUSIC HOUSE（滨江区闻涛新生大厦）｜13:00–20:00",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
+        },
+        {
+            "event": "广州·Mygo迷途之歌同人Only",
+            "date": "2027-01-17",
+            "raw_text": "广东广州 · MAO Livehouse（太古仓店）｜12:30–18:00",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
         }
     ]
 }
