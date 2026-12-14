@@ -46,7 +46,7 @@ const State = {
 // 2. 核心工具函数 (Utils)
 // ==========================================
 const Utils = {
-  isMobileViewport: () => window.matchMedia('(max-width: 720px)').matches,
+  isMobileViewport: () => window.matchMedia('(max-width: 720px), (max-width: 1024px) and (max-height: 500px)').matches,
   extractUrl: (item) => {
     const source = `${item?.name || ''} ${item?.raw_text || ''} ${item?.info || ''}`;
     const match = source.match(/https?:\/\/[^\s]+|discord\.gg\/[^\s]+|discord\.com\/invite\/[^\s]+/i);
@@ -88,65 +88,45 @@ const Utils = {
 // ==========================================
 // 3. UI 与 DOM 操作 (UI Layer)
 // ==========================================
-function applyMobileModeLayout() {
-  const els = {
-    map: document.getElementById('map'),
-    selectedCard: document.getElementById('selectedCard'),
-    overseasBtn: document.getElementById('overseasToggleBtn'),
-    sheetHandle: document.getElementById('mobileSheetHandle'),
-    controlCard: document.getElementById('controlCard'),
-    introCard: document.getElementById('introCard')
-  };
-  if (!els.map || !els.selectedCard || !els.overseasBtn || !els.controlCard || !els.introCard || !els.sheetHandle) return;
+function clampMobileSheetHeight(height) {
+  const available = document.getElementById('map').clientHeight || window.innerHeight;
+  return Math.max(Math.round(available * 0.28), Math.min(Math.floor(available * 0.82), height));
+}
 
-  const nonRegionalBtn = document.getElementById('nonRegionalToggleBtn');
-  const calendarBtn = document.getElementById('calendarToggleBtn');
+function applyMobileModeLayout() {
+  const map = document.getElementById('map');
+  const card = document.getElementById('selectedCard');
+  const actions = document.getElementById('mobileSheetActions');
+  const handle = document.getElementById('mobileSheetHandle');
+  const controlCard = document.getElementById('controlCard');
+  if (!map || !card || !actions || !handle || !controlCard) return;
+
+  const buttons = ['overseasToggleBtn', 'nonRegionalToggleBtn', 'calendarToggleBtn']
+    .map(id => document.getElementById(id)).filter(Boolean);
   const isMobile = Utils.isMobileViewport();
   const viewportChanged = State.lastMobileViewport !== isMobile;
   State.lastMobileViewport = isMobile;
 
   if (isMobile) {
-    if (els.overseasBtn.parentElement !== els.selectedCard || els.sheetHandle.parentElement !== els.selectedCard) {
-      els.selectedCard.insertBefore(els.sheetHandle, els.selectedCard.firstChild);
-      els.selectedCard.insertBefore(els.overseasBtn, els.sheetHandle.nextSibling);
-      if (nonRegionalBtn) {
-        els.selectedCard.insertBefore(nonRegionalBtn, els.overseasBtn.nextSibling);
-      }
-      if (calendarBtn) {
-        els.selectedCard.insertBefore(calendarBtn, (nonRegionalBtn || els.overseasBtn).nextSibling);
-      }
+    if (handle.parentElement !== card) card.insertBefore(handle, actions);
+    for (const button of buttons) {
+      if (button.parentElement !== actions) actions.appendChild(button);
+      button.classList.add('mobile-inside');
     }
-    els.overseasBtn.classList.add('mobile-inside');
-    nonRegionalBtn?.classList.add('mobile-inside');
-    calendarBtn?.classList.add('mobile-inside');
-    els.controlCard.classList.add('mobile-hidden');
+    controlCard.classList.add('mobile-hidden');
     if (viewportChanged) {
       setIntroCollapsed(true, { animate: false });
     }
-
-    if (State.mobileSheetHeightPx) {
-      els.selectedCard.style.height = `${State.mobileSheetHeightPx}px`;
-    } else if (!els.selectedCard.style.height) {
-      els.selectedCard.style.height = '46vh';
-    }
+    card.style.height = State.mobileSheetHeightPx === null ? '' :
+      `${clampMobileSheetHeight(State.mobileSheetHeightPx)}px`;
   } else {
-    if (els.overseasBtn.parentElement !== els.map) {
-      els.map.insertBefore(els.overseasBtn, els.controlCard);
+    for (const button of buttons) {
+      if (button.parentElement !== map) map.insertBefore(button, controlCard);
+      button.classList.remove('mobile-inside');
     }
-    if (nonRegionalBtn && nonRegionalBtn.parentElement !== els.map) {
-      els.map.insertBefore(nonRegionalBtn, els.controlCard);
-    }
-    if (calendarBtn && calendarBtn.parentElement !== els.map) {
-      els.map.insertBefore(calendarBtn, els.controlCard);
-    }
-    if (els.sheetHandle.parentElement !== els.map) {
-      els.map.insertBefore(els.sheetHandle, els.controlCard);
-    }
-    els.overseasBtn.classList.remove('mobile-inside');
-    nonRegionalBtn?.classList.remove('mobile-inside');
-    calendarBtn?.classList.remove('mobile-inside');
-    els.controlCard.classList.remove('mobile-hidden');
-    els.selectedCard.style.height = '';
+    if (handle.parentElement !== map) map.insertBefore(handle, controlCard);
+    controlCard.classList.remove('mobile-hidden');
+    card.style.height = '';
   }
 }
 
@@ -221,12 +201,9 @@ function bindMobileSheetResize() {
   let startHeight = 0;
   let dragging = false;
 
-  const minHeight = () => Math.round(window.innerHeight * 0.28);
-  const maxHeight = () => Math.round(window.innerHeight * 0.82);
-
   const updateHeight = (clientY) => {
     const delta = startY - clientY;
-    const next = Math.max(minHeight(), Math.min(maxHeight(), startHeight + delta));
+    const next = clampMobileSheetHeight(startHeight + delta);
     State.mobileSheetHeightPx = next;
     card.style.height = `${next}px`;
   };
@@ -250,6 +227,7 @@ function bindMobileSheetResize() {
     document.removeEventListener('mouseup', stopDrag);
     document.removeEventListener('touchmove', onTouchMove);
     document.removeEventListener('touchend', stopDrag);
+    document.removeEventListener('touchcancel', stopDrag);
   };
 
   const startDrag = (clientY) => {
@@ -261,6 +239,7 @@ function bindMobileSheetResize() {
     document.addEventListener('mouseup', stopDrag);
     document.addEventListener('touchmove', onTouchMove, { passive: false });
     document.addEventListener('touchend', stopDrag);
+    document.addEventListener('touchcancel', stopDrag);
   };
 
   handle.addEventListener('mousedown', (e) => startDrag(e.clientY));
@@ -571,7 +550,8 @@ function setIntroCollapsed(shouldCollapse, { animate = true } = {}) {
 
 function animateSelectedCardUpdate(updateFn) {
   const card = document.getElementById('selectedCard');
-  if (!card) return updateFn();
+  // The mobile sheet owns its height (including the user's drag setting).
+  if (!card || Utils.isMobileViewport()) return updateFn();
 
   State.selectedCardAnimToken++;
   const myToken = State.selectedCardAnimToken;
@@ -589,13 +569,17 @@ function animateSelectedCardUpdate(updateFn) {
   void card.offsetHeight; // 强制回流
 
   requestAnimationFrame(() => {
-    if (myToken !== State.selectedCardAnimToken) return;
+    if (myToken !== State.selectedCardAnimToken || Utils.isMobileViewport()) return;
     card.style.height = `${targetHeight}px`;
   });
 
   const clear = () => {
     if (myToken !== State.selectedCardAnimToken) return;
-    card.style.height = '';
+    if (Utils.isMobileViewport()) {
+      applyMobileModeLayout();
+    } else {
+      card.style.height = '';
+    }
     card.classList.remove('switching');
     card.removeEventListener('transitionend', clear);
   };
@@ -735,9 +719,14 @@ function renderChinaMap() {
   const h = mapEl.clientHeight || window.innerHeight;
   svgEl.innerHTML = '';
 
-  const fitScale = Math.min(w / CONFIG.BASE_WIDTH, h / CONFIG.BASE_HEIGHT) * 0.95;
+  const card = document.getElementById('selectedCard');
+  // Keep the map readable even when the user temporarily expands the sheet.
+  const visibleHeight = Utils.isMobileViewport() && card
+    ? Math.max(h * 0.5, card.getBoundingClientRect().top - mapEl.getBoundingClientRect().top)
+    : h;
+  const fitScale = Math.min(w / CONFIG.BASE_WIDTH, visibleHeight / CONFIG.BASE_HEIGHT) * 0.95;
   const offsetX = (w - CONFIG.BASE_WIDTH * fitScale) / 2;
-  const offsetY = (h - CONFIG.BASE_HEIGHT * fitScale) / 2;
+  const offsetY = (visibleHeight - CONFIG.BASE_HEIGHT * fitScale) / 2;
 
   china().width(w).height(h).scale(1).language('cn').colorDefault('#ffdce9').colorLake('#ffffff').draw('#mapSvg');
 

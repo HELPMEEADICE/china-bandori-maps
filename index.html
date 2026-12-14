@@ -209,34 +209,37 @@
 
       <section id="selectedCard" class="md3-card" aria-label="已选择省份">
         <md-elevation></md-elevation>
-        <h2 id="selectedTitle" class="card-title">全国邦群数据</h2>
-        <p id="selectedProvince" class="card-value">加载中...</p>
-        <p id="selectedMeta" class="card-body">正在获取最新数据</p>
-        <div id="listTools" class="list-tools">
-          <div class="search-row">
-            <md-filter-chip id="globalSearchBtn" label="全局搜索" title="切换全局搜索">
-              <md-icon slot="icon">public</md-icon>
-            </md-filter-chip>
-            <md-outlined-text-field id="searchInput" class="md3-search-field" type="search" label="搜索群名 / 群号" placeholder="输入关键词">
-              <md-icon slot="leading-icon">search</md-icon>
-            </md-outlined-text-field>
+        <div id="mobileSheetActions" class="mobile-sheet-actions" role="group" aria-label="地图快捷操作"></div>
+        <div class="selected-card-content">
+          <h2 id="selectedTitle" class="card-title">全国邦群数据</h2>
+          <p id="selectedProvince" class="card-value">加载中...</p>
+          <p id="selectedMeta" class="card-body">正在获取最新数据</p>
+          <div id="listTools" class="list-tools">
+            <div class="search-row">
+              <md-filter-chip id="globalSearchBtn" label="全局搜索" title="切换全局搜索">
+                <md-icon slot="icon">public</md-icon>
+              </md-filter-chip>
+              <md-outlined-text-field id="searchInput" class="md3-search-field" type="search" label="搜索群名 / 群号" placeholder="输入关键词">
+                <md-icon slot="leading-icon">search</md-icon>
+              </md-outlined-text-field>
+            </div>
+            <div class="tool-row">
+              <md-outlined-select id="typeFilter" class="md3-type-select" label="类型">
+                <md-select-option value="all" selected><div slot="headline">全部</div></md-select-option>
+                <md-select-option value="region"><div slot="headline">地区</div></md-select-option>
+                <md-select-option value="school"><div slot="headline">校群</div></md-select-option>
+                <md-select-option value="other"><div slot="headline">其他</div></md-select-option>
+              </md-outlined-select>
+            </div>
+            <md-chip-set id="sortBar" class="sort-bar" aria-label="排序方式">
+              <md-filter-chip class="sort-btn" data-sort="default" label="默认" selected></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort="time_desc" label="认证时间 ↓"></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort="name_asc" label="首字母 A→Z"></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort="type_asc" label="类型 A→Z"></md-filter-chip>
+            </md-chip-set>
           </div>
-          <div class="tool-row">
-            <md-outlined-select id="typeFilter" class="md3-type-select" label="类型">
-              <md-select-option value="all" selected><div slot="headline">全部</div></md-select-option>
-              <md-select-option value="region"><div slot="headline">地区</div></md-select-option>
-              <md-select-option value="school"><div slot="headline">校群</div></md-select-option>
-              <md-select-option value="other"><div slot="headline">其他</div></md-select-option>
-            </md-outlined-select>
-          </div>
-          <md-chip-set id="sortBar" class="sort-bar" aria-label="排序方式">
-            <md-filter-chip class="sort-btn" data-sort="default" label="默认" selected></md-filter-chip>
-            <md-filter-chip class="sort-btn" data-sort="time_desc" label="认证时间 ↓"></md-filter-chip>
-            <md-filter-chip class="sort-btn" data-sort="name_asc" label="首字母 A→Z"></md-filter-chip>
-            <md-filter-chip class="sort-btn" data-sort="type_asc" label="类型 A→Z"></md-filter-chip>
-          </md-chip-set>
+          <div id="groupList" class="group-list"></div>
         </div>
-        <div id="groupList" class="group-list"></div>
       </section>
 
       <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn">
