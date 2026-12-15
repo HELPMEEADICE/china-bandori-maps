@@ -525,6 +525,8 @@ body {
 #selectedCard {
   top: 16px;
   right: 16px;
+  display: flex;
+  flex-direction: column;
   text-align: left;
   max-height: calc(100vh - 40px);
   overflow: hidden;
@@ -586,7 +588,17 @@ body {
 }
 
 .mobile-sheet-actions { display: none; }
-.selected-card-content { display: contents; }
+/* Size the scroller from the pane rather than estimating the toolbar height. */
+.selected-card-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.selected-card-content > :not(.group-list) {
+  flex: 0 0 auto;
+}
 
 .list-tools {
   margin-top: 10px;
@@ -636,14 +648,15 @@ body {
 /* 列表项 */
 .group-list {
   margin-top: 12px;
-  max-height: calc(100vh - 300px);
+  flex: 0 1 auto;
+  min-height: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   padding-right: 4px;
   border-top: 1px solid var(--md-sys-color-outline-variant);
   padding-top: 10px;
-  padding-bottom: 34px;
+  padding-bottom: 8px;
   transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -1115,6 +1128,21 @@ body {
   transition: none !important;
 }
 
+/* On short desktops, scroll the heading and filters with the list. */
+@media (max-height: 550px) {
+  .selected-card-content {
+    display: block;
+    overflow: auto;
+    overscroll-behavior-y: contain;
+    padding-bottom: 8px;
+  }
+
+  .group-list {
+    overflow: visible;
+    padding-bottom: 0;
+  }
+}
+
 /* ================== 响应式适配 ================== */
 @media (max-width: 720px), (max-width: 1024px) and (max-height: 500px) {
   #tooltip { display: none; }
@@ -1203,7 +1231,6 @@ body {
   }
 
   .group-list {
-    max-height: none;
     padding-bottom: 0;
     overflow: visible;
   }
