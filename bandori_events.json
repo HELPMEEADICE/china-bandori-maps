@@ -263,6 +263,22 @@
             "project": "bandori",
             "image": "",
             "offical": 0
+        },
+        {
+            "event": "深圳·Ave Mujica 两周年同人 ONLY「提线木偶：旋律的主人」",
+            "date": "2027-01-03",
+            "raw_text": "广东深圳 · MAO Livehouse（海上世界店）｜Ave Mujica 同人活动",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
+        },
+        {
+            "event": "深圳·Ave Mujica × MyGO!!!!! 同人对邦「同根之音，歧路而鸣」",
+            "date": "2027-01-10",
+            "raw_text": "广东深圳 · MAO Livehouse（海上世界店）｜20:00–22:30｜同人乐队：Rikka立夏、HanaMafia",
+            "project": "bandori",
+            "image": "",
+            "offical": 0
         }
     ]
 }
