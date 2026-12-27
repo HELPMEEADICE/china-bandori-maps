@@ -157,6 +157,8 @@ def build_districts(source, output, parents, mainland_fit, inset_fit):
 
 
 if __name__ == "__main__":
+    from build_local_data import build_local_data
+
     provinces, cities, parents, mainland_fit, inset_fit = build(Path(sys.argv[1]), district_names(Path(sys.argv[2])))
     output = Path(__file__).resolve().parents[1] / "map-data.js"
     directory = build_districts(Path(sys.argv[3]), output.parent / "districts", parents, mainland_fit, inset_fit)
@@ -173,3 +175,4 @@ if __name__ == "__main__":
                 file.write("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) + ",\n")
             file.write("  ],\n")
         file.write("};\nif (typeof module !== 'undefined') module.exports = BandoriMap;\n")
+    build_local_data(output.parent)

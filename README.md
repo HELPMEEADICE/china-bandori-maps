@@ -282,6 +282,7 @@ graph TD
 ├─ styles.css              # 样式、动画、响应式布局
 ├─ app.js                  # 交互逻辑与状态管理
 ├─ map-data.js             # 省市路径、标注位置与区县名称
+├─ local-data.js           # 双击打开网页时使用的本地数据包
 ├─ districts/              # 按上级城市拆分的区县路径
 ├─ locations.js            # 市政府驻地、学校和校区归属
 ├─ city-matcher.js         # 自动匹配城市和区县
@@ -303,7 +304,7 @@ graph TD
 
 ### 方式一：直接打开
 
-适合快速预览。
+适合快速预览。直接打开时，区县边界、作者收集的群聊、活动和备用群聊数据从 `local-data.js` 读取。线上群聊接口和页面依赖仍需联网。
 
 1. 下载或克隆项目。
 2. 直接双击 `index.html`。
@@ -347,7 +348,9 @@ flowchart LR
 
 `map-data.js` 已随站点提供，部署时无需构建。边界来自 [cn-atlas 0.1.2](https://github.com/BarbarossaWang/cn-atlas)（Amll，ISC，2023 年版），区县名称来自 [china-division 2.7.0](https://github.com/modood/Administrative-divisions-of-China)（modood，WTFPL）。市界经简化和投影后再合并为省界，南海诸岛采用插图展示。地图用于示意，未实时同步行政区划变更。
 
-区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录并使用 HTTP 服务。浏览器只请求符合条件的城市分包，某个分包请求失败时该市保留市级视图。
+区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录和 `local-data.js`。HTTP 服务下只请求符合条件的城市分包，分包缺失时再加载备用数据包。
+
+更新群聊、活动或区县 JSON 后，运行 `python tools/build_local_data.py` 同步本地数据包。重新构建地图时会自动同步。
 
 市政府驻地及校址见 [locations.js](./locations.js)。驻地参考各省行政区划表的 Seat 字段（如[广东](https://en.wikipedia.org/wiki/Guangdong#Administrative_divisions)）和各地政府公开资料。校址参考学校官网、招生章程和[高校校区索引](https://github.com/ProfessorZhi/china-university-atlas)，各条映射附有参考链接。校址和驻地发生变化时需手动更新。
 

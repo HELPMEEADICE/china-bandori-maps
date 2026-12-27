@@ -1210,6 +1210,47 @@ function renderChinaMap() {
 // ==========================================
 // 6. 数据请求 (Data Fetching)
 // ==========================================
+// 直接双击 index.html 时无法 fetch 同目录的 JSON。多个城市共用一次本地脚本加载。
+let localDataReady;
+async function readPackedData(key) {
+  localDataReady ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = './local-data.js?v=1';
+    script.onload = () => { script.remove(); resolve(); };
+    script.onerror = () => {
+      script.remove();
+      localDataReady = null;
+      reject(new Error('无法加载本地数据包'));
+    };
+    document.head.append(script);
+  });
+  await localDataReady;
+  return globalThis.BandoriLocalData[key]();
+}
+
+async function readProjectJson(url) {
+  if (location.protocol === 'file:' && url.startsWith('./')) return readPackedData(url.slice(2));
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return response.json();
+}
+
+async function readDistricts(parentId) {
+  const key = `districts/${parentId}.json`;
+  if (location.protocol !== 'file:') {
+    try {
+      const response = await fetch(`./${key}?v=1`);
+      if (response.ok) {
+        const rows = await response.json();
+        if (Array.isArray(rows) && rows.length) return rows;
+      }
+    } catch {
+      // 静态服务缺少分包或返回了 HTML 时，改用随站点提供的边界。
+    }
+  }
+  return readPackedData(key);
+}
+
 async function loadDistricts() {
   // 在合并去重后判断门槛。边界按城市分包，首屏省级地图无需等待这些请求。
   const groups = State.cityGroupsMap;
@@ -1219,9 +1260,7 @@ async function loadDistricts() {
   });
   const files = await Promise.all(parents.map(async parentId => {
     try {
-      const response = await fetch(`./districts/${parentId}.json?v=1`);
-      if (!response.ok) throw new Error(response.status);
-      const districts = await response.json();
+      const districts = await readDistricts(parentId);
       return districts.map(row => ({ ...row, parentId }));
     } catch (error) {
       console.warn(`无法加载${citiesById.get(parentId).name}区县边界，保留全市视图`, error);
@@ -1237,9 +1276,7 @@ async function reloadBandoriData() {
   let rows = [], source = 'none';
   for (const url of [CONFIG.API_URL, ...CONFIG.FALLBACK_URLS]) {
     try {
-      const resp = await fetch(url, { cache: 'no-store' });
-      if (!resp.ok) continue;
-      const json = await resp.json();
+      const json = await readProjectJson(url);
       if (json?.data && Array.isArray(json.data)) {
         rows = json.data; source = url; break;
       }
@@ -1273,25 +1310,22 @@ async function reloadBandoriData() {
   }
 
   try {
-    const polymerResp = await fetch(CONFIG.POLYMERIZATION_URL, { cache: 'no-store' });
-    if (polymerResp.ok) {
-      const polymerJson = await polymerResp.json();
-      if (polymerJson?.data && Array.isArray(polymerJson.data)) {
-        const apiInfoSet = new Set(rows.map(item => String(item.info || '').trim()).filter(Boolean));
-        const mergedRows = rows.slice();
+    const polymerJson = await readProjectJson(CONFIG.POLYMERIZATION_URL);
+    if (polymerJson?.data && Array.isArray(polymerJson.data)) {
+      const apiInfoSet = new Set(rows.map(item => String(item.info || '').trim()).filter(Boolean));
+      const mergedRows = rows.slice();
 
-        polymerJson.data.forEach((item) => {
-          const infoKey = String(item.info || '').trim();
-          if (infoKey && apiInfoSet.has(infoKey)) return;
-          mergedRows.push(item);
-        });
+      polymerJson.data.forEach((item) => {
+        const infoKey = String(item.info || '').trim();
+        if (infoKey && apiInfoSet.has(infoKey)) return;
+        mergedRows.push(item);
+      });
 
-        rows = mergedRows;
-        if (source !== 'none') {
-          source += ' + 作者收集';
-        } else {
-          source = CONFIG.POLYMERIZATION_URL;
-        }
+      rows = mergedRows;
+      if (source !== 'none') {
+        source += ' + 作者收集';
+      } else {
+        source = CONFIG.POLYMERIZATION_URL;
       }
     }
   } catch (e) {}
