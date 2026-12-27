@@ -592,14 +592,13 @@ function hideMapBubble() {
   State.activeBubbleState = null;
 }
 
-function placeMapBubble(anchorX, anchorY) {
-  if (!State.mapViewState) return;
+function placeMapBubble(anchorX, anchorY, transform, animate = false) {
   const bubble = document.getElementById('badgeBubble');
   if (!bubble) return;
 
-  const transform = d3.zoomTransform(State.mapViewState.svg.node());
-  bubble.style.left = `${transform.x + anchorX * transform.k}px`;
-  bubble.style.top = `${transform.y + anchorY * transform.k}px`;
+  // 仅切换已打开的气泡时平滑移动，拖动和缩放时紧跟徽标。
+  bubble.classList.toggle('instant-place', !animate);
+  bubble.style.translate = `${transform.applyX(anchorX)}px ${transform.applyY(anchorY)}px`;
 }
 
 function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
@@ -614,10 +613,6 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
   const myToken = State.bubbleAnimToken;
   const isCurrentlyOpen = bubble.classList.contains('open');
   let startRect;
-
-  if (!isCurrentlyOpen) {
-    bubble.classList.add('instant-place');
-  }
 
   if (isCurrentlyOpen) {
     startRect = bubble.getBoundingClientRect();
@@ -639,7 +634,7 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
   `;
 
   State.activeBubbleState = { provinceName, anchorX, anchorY };
-  placeMapBubble(anchorX, anchorY);
+  placeMapBubble(anchorX, anchorY, d3.zoomTransform(State.mapViewState.viewport.node()), isCurrentlyOpen);
 
   bubble.style.width = 'auto';
   bubble.style.height = 'auto';
@@ -669,11 +664,6 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
     bubble.querySelectorAll('.bubble-name').forEach(el => {
       el.classList.toggle('marquee', el.scrollWidth > el.parentElement.clientWidth + 4);
     });
-
-    if (!isCurrentlyOpen) {
-      void bubble.offsetHeight;
-      bubble.classList.remove('instant-place');
-    }
   });
 }
 
@@ -730,8 +720,8 @@ function renderChinaMap() {
 
   china().width(w).height(h).scale(1).language('cn').colorDefault('#ffdce9').colorLake('#ffffff').draw('#mapSvg');
 
-  const svg = d3.select('#mapSvg');
-  const g = svg.select('g');
+  const viewport = d3.select('#mapViewport');
+  const g = d3.select(svgEl).select('g');
 
   const allCounts = Array.from(State.provinceGroupsMap.entries()).filter(([k]) => k !== '海外').map(([, arr]) => arr.length);
   const maxCount = allCounts.length ? Math.max(...allCounts) : 1;
@@ -790,17 +780,24 @@ function renderChinaMap() {
     g.selectAll('.province').classed('selected', d => Utils.normalizeProvinceName(d.name) === State.selectedProvinceKey);
   }
 
+  // 固定手势坐标系，平移整个 SVG，只有比例变化时才更新矢量图形。
+  let renderedScale;
   const zoom = d3.zoom().scaleExtent([fitScale, fitScale * 12])
-    .on('zoom', (event) => {
-      g.attr('transform', event.transform);
-      if (State.activeBubbleState) placeMapBubble(State.activeBubbleState.anchorX, State.activeBubbleState.anchorY);
+    .on('zoom', ({ transform }) => {
+      const { x, y, k } = transform;
+      svgEl.style.transform = `translate(${x}px, ${y}px)`;
+      if (k !== renderedScale) {
+        g.attr('transform', `scale(${k})`);
+        renderedScale = k;
+      }
+      const bubble = State.activeBubbleState;
+      if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);
     });
 
-  svg.call(zoom).on('dblclick.zoom', null);
-  svg.call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale));
+  viewport.call(zoom).on('dblclick.zoom', null);
+  viewport.call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale));
 
-  State.mapViewState = { svg, g, zoom, width: w, height: h, minScale: fitScale, maxScale: fitScale * 12, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
-  if (State.activeBubbleState) placeMapBubble(State.activeBubbleState.anchorX, State.activeBubbleState.anchorY);
+  State.mapViewState = { viewport, g, zoom, width: w, height: h, minScale: fitScale, maxScale: fitScale * 12, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
 }
 
 // ==========================================
@@ -927,8 +924,8 @@ function bindAllStaticEvents() {
   // 3. 地图控制与重置视图
   const stepScale = (factor) => {
     if (!State.mapViewState) return;
-    const { svg, zoom, minScale, maxScale, width, height } = State.mapViewState;
-    const currentTransform = d3.zoomTransform(svg.node());
+    const { viewport, zoom, minScale, maxScale, width, height } = State.mapViewState;
+    const currentTransform = d3.zoomTransform(viewport.node());
     const nextScale = Math.max(minScale, Math.min(maxScale, currentTransform.k * factor));
     const center = [width / 2, height / 2];
     const nextTransform = d3.zoomIdentity
@@ -937,7 +934,7 @@ function bindAllStaticEvents() {
       .translate(center[0], center[1])
       .scale(nextScale / currentTransform.k)
       .translate(-center[0], -center[1]);
-    svg.call(zoom.transform, nextTransform);
+    viewport.call(zoom.transform, nextTransform);
   };
 
   document.getElementById('zoomInBtn')?.addEventListener('click', () => stepScale(1.2));
@@ -960,8 +957,8 @@ function bindAllStaticEvents() {
     }
 
     if (State.mapViewState) {
-      const { svg, zoom, baseScale, baseTranslate } = State.mapViewState;
-      svg.call(zoom.transform, d3.zoomIdentity.translate(baseTranslate[0], baseTranslate[1]).scale(baseScale));
+      const { viewport, zoom, baseScale, baseTranslate } = State.mapViewState;
+      viewport.call(zoom.transform, d3.zoomIdentity.translate(baseTranslate[0], baseTranslate[1]).scale(baseScale));
     }
   });
 

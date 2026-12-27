@@ -178,12 +178,20 @@ body {
   height: 100dvh;
 }
 
+#mapViewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
 #mapSvg {
   display: block;
   width: 100%;
   height: 100%;
-  touch-action: none;
+  overflow: visible;
   -webkit-tap-highlight-color: transparent;
+  will-change: transform;
 }
 
 #mapSvg * {
@@ -800,6 +808,8 @@ body {
 
 .map-bubble {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 26;
   min-width: 220px;
   max-width: 360px;
@@ -815,7 +825,7 @@ body {
   transform-origin: center center;
   pointer-events: none;
   will-change: transform, opacity;
-  transition: left 420ms var(--ease-spring), top 420ms var(--ease-spring),
+  transition: translate 420ms var(--ease-spring),
     width 380ms var(--ease-spring), height 380ms var(--ease-spring),
     transform 360ms var(--ease-spring), opacity 220ms ease;
 }
