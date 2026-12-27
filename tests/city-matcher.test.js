@@ -81,3 +81,32 @@ test('无依据或多市歧义时不分配，忽略海外和非地区群', () =>
   assert.equal(match({ name: '广州' }, '海外'), null);
   assert.equal(match({ name: '广州', type: 'non-regional' }, '广东'), null);
 });
+
+test('纯 ★ 地区群归入 27 个省会或首府，直辖市和港澳台维持原范围', () => {
+  const star = { type: 'region', name: '★' };
+  const capitals = cities.filter(city => city.id.endsWith('0100'));
+  assert.equal(capitals.length, 27);
+  for (const capital of capitals) {
+    assert.equal(match(star, capital.province), capital, capital.province);
+  }
+  for (const province of ['北京', '上海', '天津', '重庆', '香港', '澳门', '台湾', '海外']) {
+    assert.equal(match(star, province), null);
+  }
+  assert.equal(match({ ...star, name: ' ★① ', raw_text: '★① 123456' }, '四川').name, '成都市');
+  assert.equal(match({ ...star, name: '★②' }, '四川').name, '成都市');
+});
+
+test('★ 不覆盖已有城市，不将装饰星、校群或非地区群归入省会', () => {
+  const star = { type: 'region', name: '★' };
+  assert.equal(match({ ...star, city: '深圳' }, '广东').name, '深圳市');
+  assert.equal(match({ ...star, adcode: '440300' }, '广东').name, '深圳市');
+  assert.equal(match({ ...star, raw_text: '深圳 ★' }, '广东').name, '深圳市');
+  assert.equal(match({ ...star, city: '杭州' }, '广东'), null);
+  assert.equal(match({ ...star, raw_text: '深圳、珠海' }, '广东'), null);
+  assert.equal(match({ ...star, name: '★同好会★' }, '广东'), null);
+  assert.equal(match({ ...star, name: '省内联合群', raw_text: '★' }, '广东'), null);
+  assert.equal(match({ ...star, type: 'school', name: '★岭南师范学院★' }, '广东').name, '湛江市');
+  for (const type of ['school', 'non-regional', 'other']) {
+    assert.equal(match({ ...star, type }, '广东'), null);
+  }
+});

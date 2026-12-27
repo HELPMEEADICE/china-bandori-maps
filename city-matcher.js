@@ -1,4 +1,15 @@
 (function (global) {
+  // 仅列出地图已细分的省、自治区，名称与对应城市的行政区全名一致。
+  const capitals = {
+    河北: '石家庄市', 山西: '太原市', 内蒙古: '呼和浩特市', 辽宁: '沈阳市',
+    吉林: '长春市', 黑龙江: '哈尔滨市', 江苏: '南京市', 浙江: '杭州市',
+    安徽: '合肥市', 福建: '福州市', 江西: '南昌市', 山东: '济南市',
+    河南: '郑州市', 湖北: '武汉市', 湖南: '长沙市', 广东: '广州市',
+    广西: '南宁市', 海南: '海口市', 四川: '成都市', 贵州: '贵阳市',
+    云南: '昆明市', 西藏: '拉萨市', 陕西: '西安市', 甘肃: '兰州市',
+    青海: '西宁市', 宁夏: '银川市', 新疆: '乌鲁木齐市'
+  };
+
   // 地图数据已收录区县全名，这里另补少量常用简称。
   const aliases = {
     广州市: ['番禺', '南沙'],
@@ -96,6 +107,10 @@
         const city = index.names.get(word);
         if ((match && match !== city) || (cityByCode && cityByCode !== city)) return null;
         match = city;
+      }
+      // 只把群名为 ★ 或 ★①、★② 等编号标记的地区群兜底归到省会或首府。
+      if (!match && !supplied && row.type === 'region' && /^\s*★\s*[①-⑳]?\s*$/.test(row.name)) {
+        return index.names.get(capitals[provinceKey]) || null;
       }
       return match || null;
     };
