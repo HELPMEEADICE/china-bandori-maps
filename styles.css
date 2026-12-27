@@ -182,6 +182,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  /* 缩放由 D3 管理，避免浏览器自动滚动时地图和气泡错位。 */
+  overflow: clip;
   touch-action: none;
 }
 
@@ -202,7 +204,7 @@ body {
   transform-origin: 0 0;
 }
 
-#mapScale.cached .province:not(:hover):not(.selected) {
+#mapScale.cached:not(.city-mode) .province:not(:hover):not(.selected) {
   fill: transparent !important;
   stroke: transparent;
 }
@@ -249,6 +251,48 @@ body {
   fill: var(--md-sys-color-primary) !important;
   stroke: var(--md-sys-color-surface-container-lowest);
   stroke-width: 1.8;
+}
+
+.map-inset {
+  pointer-events: none;
+  fill: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.map-inset rect {
+  fill: none;
+  stroke: var(--md-sys-color-outline-variant);
+}
+
+/* 保留省级布局，切换层级时无需销毁和重建 SVG。 */
+#mapScale.city-mode.city-covered .province-cache,
+#mapScale.city-mode #mapSvg > g,
+#mapScale:not(.city-mode) .city-layer {
+  visibility: hidden;
+}
+
+#mapScale.city-mode:not(.city-covered) .province-cache:first-child {
+  opacity: 1 !important;
+}
+
+#mapScale.city-mode #mapSvg {
+  pointer-events: none;
+}
+
+#mapScale.city-mode .map-inset {
+  visibility: visible;
+}
+
+#mapScale canvas.city-layer {
+  color: color-mix(in srgb, var(--pink-1) 48%, var(--md-sys-color-surface-container-lowest));
+  pointer-events: auto;
+}
+
+.city-hover {
+  pointer-events: none;
+  fill: var(--pink-3);
+  fill-opacity: 0.25;
 }
 
 /* ================== 全局 UI 组件 ================== */
@@ -575,6 +619,35 @@ body {
   transition: height 460ms var(--ease-spring);
 }
 
+.detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.detail-heading .card-title {
+  margin: 0;
+}
+
+#showProvinceBtn, .bubble-details {
+  flex: none;
+  cursor: pointer;
+  color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  border: none;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#showProvinceBtn:hover, .bubble-details:hover {
+  color: var(--md-sys-color-on-primary-container);
+}
+
 .mobile-sheet-handle {
   display: none;
 }
@@ -665,6 +738,7 @@ body {
 .md3-search-field {
   flex: 1;
   min-width: 0;
+  --md-outlined-text-field-label-text-size: 14px;
   --md-outlined-text-field-container-shape: 12px;
   --md-outlined-text-field-top-space: 10px;
   --md-outlined-text-field-bottom-space: 10px;
@@ -708,6 +782,9 @@ body {
 }
 
 .group-item {
+  /* 保留完整搜索结果，视口外的卡片暂缓布局和绘制。 */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 83px;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-low);
   border-radius: 16px;
@@ -792,10 +869,39 @@ body {
 
 .copy-btn {
   flex-shrink: 0;
-  --md-filled-tonal-button-container-height: 32px;
-  --md-filled-tonal-button-leading-space: 12px;
-  --md-filled-tonal-button-trailing-space: 12px;
-  --md-filled-tonal-button-label-text-size: 12px;
+  position: relative;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: 500 12px/20px var(--md-ref-typeface-plain);
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.copy-btn::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+
+.copy-btn:enabled:hover {
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container), currentColor 8%);
+}
+
+.copy-btn:enabled:active {
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container), currentColor 14%);
+}
+
+.copy-btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.copy-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 
 /* ================== 控制面板 ================== */
@@ -885,6 +991,10 @@ body {
 }
 
 .map-bubble-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin: 0 0 8px;
   font-size: 14px;
   font-weight: 700;

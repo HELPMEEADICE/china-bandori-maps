@@ -28,9 +28,7 @@
 
   async function loadEvents() {
     try {
-      const resp = await fetch('./bandori_events.json', { cache: 'no-store' });
-      if (!resp.ok) return;
-      const json = await resp.json();
+      const json = await readProjectJson('./bandori_events.json');
       if (Array.isArray(json?.events)) {
         state.events = json.events
           .map((item) => ({

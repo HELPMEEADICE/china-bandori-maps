@@ -34,6 +34,23 @@
 | 在线接口 | `https://mapapi.enldm.cyou/api/bandori` |
 | 本地兜底数据 | `./bandori.json` |
 
+## 实验功能 · 按城市和区县找群
+
+| 相对初始视图的倍率 | 地图显示范围 |
+|---|---|
+| 小于 3 倍 | 省级区域及全部群聊 |
+| 3 倍起 | 显示市界和城市群数，重庆同时显示全部 38 个区县 |
+| 8 倍起 | 北京、天津、上海也显示区县。其他设区城市有 6 个或更多群聊时显示下辖区县 |
+
+地图按合并去重后的全市群数判断，搜索和筛选不会改变边界。市级视图覆盖 333 个地级行政区和 32 个省、自治区直辖的县级行政区。港澳台及不设区的城市保持原有范围。
+
+实心数字代表全市总数，描边数字代表该区县的群数。点击数字预览群聊，点击区域或地名查看列表。地名密集时可继续放大。点击“返回”逐级查看上级群聊，缩小时选中的区域会随地图层级切换。
+
+- 在 `province` 所属省内匹配城市，再在所属市内匹配区县。优先读取 `city` / `city_name`、`district` / `district_name` 和六位代码 `adcode` / `city_adcode` / `district_adcode`，否则从 `name`、`raw_text` 中识别地名和校名。支持搜索已匹配的城市名和区县名。
+- 群名只有 `★` 或编号星标（如 `★①`、`★②`）的地区群，未注明具体城市时计入本省省会或自治区首府。普通群名中的装饰星号不影响归属。
+- 全市地区群（含已定位到省会的星标群）未指明区县时，按市政府驻地归区。校群优先按具体校区匹配，未写校区时按校本部、主校区或公开联系地址推断。可在数据中明确指定，例如 `{"province":"四川","city":"成都市","district":"双流区","name":"四川大学江安校区","type":"school"}`。
+- 跨区群、无法确定具体校址的校群仍可从全市查看。城市不明确时保留在省级和全局列表。海外和非地区群不参与匹配。
+
 ## ⭐ Star History
 
 <div align="center">
@@ -129,7 +146,7 @@ flowchart LR
 | `index.html` | 页面结构、SEO、元信息、组件容器 | 20% |
 | `styles.css` | 视觉主题、动画、响应式布局 | 30% |
 | `app.js` | 状态管理、交互逻辑、数据渲染 | 40% |
-| `china.js` | 地图数据 / 地图绘制依赖 | 5% |
+| `map-data.js`、`city-matcher.js` | 省市边界与群聊归属 | 5% |
 | `bandori.json` | 本地兜底数据源 | 5% |
 
 ```mermaid
@@ -138,7 +155,7 @@ pie showData
     "app.js" : 40
     "styles.css" : 30
     "index.html" : 20
-    "china.js" : 5
+    "地图与城市匹配" : 5
     "bandori.json" : 5
 ```
 
@@ -180,7 +197,7 @@ flowchart TD
 | 页面区域 | 可见元素 | 主要职责 |
 |---|---|---|
 | 顶部 SEO 区 | 标题、描述 | 搜索引擎与语义信息 |
-| 地图主区域 | SVG 地图、徽标气泡 | 展示群聊地域分布 |
+| 地图主区域 | SVG、Canvas 地图与徽标气泡 | 展示群聊地域分布 |
 | 简介卡片 | Logo、简介、主题切换 | 项目说明与入口导航 |
 | 详情卡片 | 省份信息、搜索、筛选、排序、列表 | 查看详细群信息 |
 | 控件卡片 | 放大 / 缩小 / 重置 | 地图交互控制 |
@@ -233,7 +250,7 @@ flowchart TD
 | 页面结构 | `index.html` | 承载地图页面、元信息、卡片布局 |
 | 页面样式 | `styles.css` | 主题、动画、响应式、MD3 风格 |
 | 交互逻辑 | `app.js` | 数据处理、状态管理、事件绑定、渲染 |
-| 地图依赖 | `china.js` | 中国地图数据或绘制支持 |
+| 地图依赖 | `map-data.js`、`city-matcher.js`、`city-renderer.js` | 省市边界、地名、城市归属匹配与市级地图绘制 |
 | 数据文件 | `bandori.json` | 接口不可用时的离线兜底 |
 | 第三方库 | D3.js | SVG 地图与可视化交互 |
 
@@ -244,7 +261,11 @@ graph TD
     HTML[index.html] --> UI[页面结构与 SEO]
     CSS[styles.css] --> UI
     JS[app.js] --> STATE[状态管理 / 交互逻辑]
-    MAP[china.js] --> SVG[地图绘制]
+    MAP[map-data.js] --> SVG[地图绘制]
+    MAP --> RENDER[city-renderer.js] --> SVG
+    MAP --> MATCH[city-matcher.js] --> JS
+    LOC[locations.js] --> MATCH
+    DIST[districts/*.json] --> RENDER
     D3[D3.js] --> SVG
     DATA[bandori.json / API] --> JS
     STATE --> UI
@@ -260,7 +281,14 @@ graph TD
 ├─ index.html              # 页面结构与 SEO 元信息
 ├─ styles.css              # 样式、动画、响应式布局
 ├─ app.js                  # 交互逻辑与状态管理
-├─ china.js                # 地图绘制相关数据 / 依赖
+├─ map-data.js             # 省市路径、标注位置与区县名称
+├─ local-data.js           # 双击打开网页时使用的本地数据包
+├─ districts/              # 按上级城市拆分的区县路径
+├─ locations.js            # 市政府驻地、学校和校区归属
+├─ city-matcher.js         # 自动匹配城市和区县
+├─ city-renderer.js        # 绘制可见市界、群数和地名
+├─ tools/build_map.py      # 重新生成地图数据
+├─ tests/                  # 用 node --test 运行测试
 ├─ bandori.json            # 本地兜底数据
 ├─ BanG_Dream!_logo.svg    # 项目标识
 ├─ qrcode.webp             # 反馈二维码
@@ -276,7 +304,7 @@ graph TD
 
 ### 方式一：直接打开
 
-适合快速预览。
+适合快速预览。直接打开时，区县边界、作者收集的群聊、活动和备用群聊数据从 `local-data.js` 读取。线上群聊接口和页面依赖仍需联网。
 
 1. 下载或克隆项目。
 2. 直接双击 `index.html`。
@@ -315,6 +343,29 @@ flowchart LR
 |---|---|---|
 | 1 | 在线 API | `https://mapapi.enldm.cyou/api/bandori` |
 | 2 | 本地兜底 | `./bandori.json` |
+
+### 省市区县地图数据
+
+`map-data.js` 已随站点提供，部署时无需构建。边界来自 [cn-atlas 0.1.2](https://github.com/BarbarossaWang/cn-atlas)（Amll，ISC，2023 年版），区县名称来自 [china-division 2.7.0](https://github.com/modood/Administrative-divisions-of-China)（modood，WTFPL）。市界经简化和投影后再合并为省界，南海诸岛采用插图展示。地图用于示意，未实时同步行政区划变更。
+
+区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录和 `local-data.js`。HTTP 服务下只请求符合条件的城市分包，分包缺失时再加载备用数据包。
+
+更新群聊、活动或区县 JSON 后，运行 `python tools/build_local_data.py` 同步本地数据包。重新构建地图时会自动同步。
+
+市政府驻地及校址见 [locations.js](./locations.js)。驻地参考各省行政区划表的 Seat 字段（如[广东](https://en.wikipedia.org/wiki/Guangdong#Administrative_divisions)）和各地政府公开资料。校址参考学校官网、招生章程和[高校校区索引](https://github.com/ProfessorZhi/china-university-atlas)，各条映射附有参考链接。校址和驻地发生变化时需手动更新。
+
+仅更新底图时需要重新生成资源。从[固定版本](https://github.com/ruiduobao/shengshixian.com/tree/980f6aee478a9f9d0cb6b24f39bf9efc2aa8f62d) 的 `CTAmap(2013年-2023年)行政区划矢量/2023年/2023年县级/` 下载同名的 `.shp`、`.dbf`、`.shx` 文件，将它们放在 `map-build/` 下，分别命名为 `counties.shp`、`counties.dbf` 和 `counties.shx`。确保下载的是完整的 Git LFS 文件。以下命令在仓库根目录运行。
+
+```sh
+python -m pip install "shapely>=2.1" numpy pyshp
+npm install --prefix ./map-build --ignore-scripts cn-atlas@0.1.2 china-division@2.7.0
+python tools/build_map.py map-build/node_modules/cn-atlas/prefectures.json map-build/node_modules/china-division/dist/areas.json map-build/counties.shp
+node --test "tests/*.test.js"
+```
+
+`map-build/` 只用于临时存放原始数据，无需提交。切换倍率和群数门槛由 `app.js` 中的 `CITY_ZOOM`、`DISTRICT_ZOOM` 和 `DISTRICT_GROUP_THRESHOLD` 控制。
+
+构建时会预先计算各区域的外接矩形。市级地图只绘制视口及周边的区域，拖动和缩放时复用已绘制的画面。支持 Web Worker 和 OffscreenCanvas 的浏览器会在后台绘制市界和标注，直接打开本地文件或后台绘制不可用时则在主线程绘制。
 
 ### 数据策略示意
 
@@ -391,7 +442,7 @@ graph LR
 | 运营功能 | 提交收录申请、群信息纠错、审核后台 |
 | 社交传播 | 分享卡片、海报导出、活动专题页 |
 | 更强检索 | 拼音搜索、模糊匹配、标签系统 |
-| 更细地图 | 城市级 / 学校级点位分布 |
+| 更细地图 | 学校级点位分布 |
 
 ### 迭代路线图
 
@@ -403,7 +454,7 @@ timeline
              : 海外切换
     下一阶段 : 群数量统计看板
              : 投稿 / 勘误入口
-    后续阶段 : 城市级分布
+    后续阶段 : 校园分布
              : 分享卡片 / 海报导出
              : 后台审核系统
 ```

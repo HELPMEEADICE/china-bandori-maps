@@ -4,15 +4,32 @@
 const CONFIG = {
   BASE_WIDTH: 960,
   BASE_HEIGHT: 700,
+  CITY_ZOOM: 3, // 相对于初始全图的倍率
+  DISTRICT_ZOOM: 8,
+  DISTRICT_GROUP_THRESHOLD: 5, // 普通城市的全市群数必须严格大于此值
   API_URL: 'https://mapapi.enldm.cyou/api/bandori',
   FALLBACK_URLS: ['./bandori.json'],
   POLYMERIZATION_URL: './bandori_polymerization.json'
 };
 
+const provinces = new Map(BandoriMap.provinces.map(p => [p.name, p]));
+const subdivided = new Set(BandoriMap.cities.map(c => c.province));
+const matchCity = CityMatcher.create(BandoriMap.cities);
+const cityRegions = [...BandoriMap.cities, ...BandoriMap.provinces.filter(p => !subdivided.has(p.name))];
+const citiesById = new Map(cityRegions.map(region => [region.id, region]));
+const matchDistrict = CityMatcher.createDistrictMatcher(Object.entries(BandoriMap.districts).flatMap(
+  ([parentId, names]) => Object.entries(names).map(([id, name]) => ({ id, name, parentId }))
+));
+
 const State = {
   bandoriRows: [],
   provinceGroupsMap: new Map(),
-  selectedProvinceKey: null,
+  cityGroupsMap: new Map(),
+  rowCities: new Map(),
+  districts: [],
+  districtGroupsMap: new Map(),
+  rowDistricts: new Map(),
+  selectedRegion: null,
   mapViewState: null,
   
   // UI 状态
@@ -29,8 +46,6 @@ const State = {
   systemThemeMediaQuery: null,
   
   // 详情与列表状态
-  currentDetailProvinceName: '',
-  currentDetailRows: [],
   listQuery: '',
   listType: 'all',
   listSort: 'default',
@@ -251,30 +266,37 @@ function bindMobileSheetResize() {
   }, { passive: true });
 }
 
-function setGlobalSearchEnabled(enabled, options = { resetToDefault: false }) {
-  State.globalSearchEnabled = !!enabled;
-  const btn = document.getElementById('globalSearchBtn');
-  
-  if (btn) {
-    btn.selected = State.globalSearchEnabled;
-    btn.classList.toggle('active', State.globalSearchEnabled);
-    btn.setAttribute('aria-pressed', State.globalSearchEnabled ? 'true' : 'false');
-  }
+function regionRows(region) {
+  if (region.parentId) return State.districtGroupsMap.get(region.id) || [];
+  if (region.province) return State.cityGroupsMap.get(region.id) || [];
+  const key = region.name === '非地区' ? '__non_regional__' : region.name;
+  return State.provinceGroupsMap.get(key) || [];
+}
 
-  if (State.globalSearchEnabled) {
-    State.selectedProvinceKey = null;
-    State.currentDetailProvinceName = '';
-    State.currentDetailRows = [];
-    if (State.mapViewState?.g) {
-      State.mapViewState.g.selectAll('.province').classed('selected', false);
-    }
-  } else if (options.resetToDefault) {
-    State.selectedProvinceKey = null;
-    State.currentDetailProvinceName = '';
-    State.currentDetailRows = [];
-    hideMapBubble();
-    updateSummaryUI(State.currentDataSource);
-  }
+function parentRegion(region) {
+  if (region?.parentId) return citiesById.get(region.parentId);
+  if (region?.province) return provinces.get(region.province);
+}
+
+function selectRegion(region, globalSearch = false) {
+  hideMapBubble();
+  State.selectedRegion = region;
+  State.globalSearchEnabled = globalSearch;
+  State.mapViewState?.highlight();
+
+  const search = document.getElementById('globalSearchBtn');
+  search.selected = globalSearch;
+  search.classList.toggle('active', globalSearch);
+  search.setAttribute('aria-pressed', String(globalSearch));
+  document.getElementById('overseasToggleBtn').classList.toggle('active', region?.name === '海外');
+  document.getElementById('nonRegionalToggleBtn').classList.toggle('active', region?.name === '非地区');
+  const back = document.getElementById('showProvinceBtn');
+  const parent = parentRegion(region);
+  back.hidden = !parent;
+  if (parent) back.textContent = `返回${parent.name}`;
+  document.getElementById('groupList').scrollTop = 0;
+  document.querySelector('.selected-card-content').scrollTop = 0;
+  renderCurrentDetail();
 }
 
 function updateSortButtonView() {
@@ -314,7 +336,9 @@ function getFilteredSortedRows(rows) {
   if (State.listQuery) {
     result = result.filter(item => 
       String(item.name || '').toLowerCase().includes(State.listQuery) || 
-      String(item.info || '').toLowerCase().includes(State.listQuery)
+      String(item.info || '').toLowerCase().includes(State.listQuery) ||
+      State.rowCities.get(item)?.name.includes(State.listQuery) ||
+      State.rowDistricts.get(item)?.name.includes(State.listQuery)
     );
   }
 
@@ -341,7 +365,11 @@ function renderGroupList(rows) {
   if (!listEl) return;
 
   if (!rows.length) {
-    listEl.innerHTML = '<div class="empty-text">没有匹配到结果</div>';
+    const city = State.selectedRegion;
+    let empty = '没有匹配到结果';
+    if (city?.parentId && !regionRows(city).length) empty = '暂未匹配到本区县的群，返回全市可查看全部群聊。';
+    else if (city?.province && !regionRows(city).length) empty = '暂未匹配到本地群，可查看全省群聊。';
+    listEl.innerHTML = `<div class="empty-text">${empty}</div>`;
     return;
   }
 
@@ -354,6 +382,12 @@ function renderGroupList(rows) {
     const info = Utils.escapeHTML(infoText);
     const copyValue = encodeURIComponent(String(rawInfo));
     const type = Utils.escapeHTML(Utils.groupTypeText(item.type));
+    const city = State.rowCities.get(item);
+    const district = State.rowDistricts.get(item);
+    const location = State.selectedRegion?.parentId ? '' : [
+      !State.selectedRegion?.province && city?.name,
+      district?.name
+    ].filter(Boolean).map(name => Utils.escapeHTML(name) + ' · ').join('');
     const verifyMeta = Utils.escapeHTML(item.verified ? '已认证' : '未认证') + ' · 认证时间：' + Utils.escapeHTML(Utils.formatCreatedAt(item.created_at));
     const actionText = detectedUrl ? '复制链接' : '复制群号';
     const infoClass = detectedUrl ? 'group-info copy-number link-like' : 'group-info copy-number';
@@ -370,18 +404,18 @@ function renderGroupList(rows) {
           </div>
         <div class="group-info-row">
           <p class="${infoClass}" ${infoAttrs}>${info}</p>
-          <md-filled-tonal-button class="copy-btn" ${buttonAttrs}>${actionText}</md-filled-tonal-button>
+          <button type="button" class="copy-btn" ${buttonAttrs}>${actionText}</button>
         </div>
-        <p class="group-meta">${verifyMeta}</p>
+        <p class="group-meta">${location}${verifyMeta}</p>
       </article>
     `;
   }).join('');
 }
 
 function renderCurrentDetail() {
-  if (!State.currentDetailProvinceName && !State.globalSearchEnabled) return;
-
-  const sourceRows = State.globalSearchEnabled ? State.bandoriRows : State.currentDetailRows;
+  const region = State.selectedRegion;
+  if (!region && !State.globalSearchEnabled) return;
+  const sourceRows = region ? regionRows(region) : State.bandoriRows;
   const filtered = getFilteredSortedRows(sourceRows);
   
   const schoolCount = filtered.filter(x => x.type === 'school').length;
@@ -389,11 +423,26 @@ function renderCurrentDetail() {
   const otherCount = filtered.length - schoolCount - regionCount;
 
   animateSelectedCardUpdate(() => {
-    document.getElementById('selectedTitle').textContent = State.globalSearchEnabled ? '全局搜索 · 群详情' : `${State.currentDetailProvinceName} · 群详情`;
+    document.getElementById('selectedTitle').textContent = `${region?.name || '全局搜索'} · 群详情`;
     document.getElementById('selectedProvince').textContent = `${filtered.length} / ${sourceRows.length} 个群`;
-    document.getElementById('selectedMeta').textContent = `范围 ${State.globalSearchEnabled ? '全局' : State.currentDetailProvinceName || '未选择'} · 地区 ${regionCount} · 校群 ${schoolCount} · 其他 ${otherCount}`;
+    const scope = region?.parentId ? `${parentRegion(region).name} · 区县匹配`
+      : region?.province ? '城市自动匹配' : `范围 ${region?.name || '全局'}`;
+    document.getElementById('selectedMeta').textContent = `${scope} · 地区 ${regionCount} · 校群 ${schoolCount} · 其他 ${otherCount}`;
     renderGroupList(filtered);
   });
+}
+
+function updateMapHint() {
+  const hint = document.getElementById('mapHint');
+  if (!hint) return;
+  const layer = document.getElementById('mapScale');
+  if (layer.classList.contains('district-mode')) {
+    hint.textContent = '实心数字为全市群数，描边数字为区县群数。点击区县或城市名查看对应列表。';
+  } else if (layer.classList.contains('city-mode')) {
+    hint.textContent = `重庆已显示区县。继续放大至 ${CONFIG.DISTRICT_ZOOM} 倍，其他直辖市和拥有 ${CONFIG.DISTRICT_GROUP_THRESHOLD + 1} 个以上群聊的城市也会显示区县。`;
+  } else {
+    hint.textContent = `点击省份查看全部群，放大至 ${CONFIG.CITY_ZOOM} 倍可按城市查看。`;
+  }
 }
 
 function updateSummaryUI(source, animate = true) {
@@ -403,7 +452,8 @@ function updateSummaryUI(source, animate = true) {
     document.getElementById('selectedTitle').textContent = '全国邦群数据';
     document.getElementById('selectedProvince').textContent = `${mainlandTotal} 个群`;
     document.getElementById('selectedMeta').textContent = `数据源：${source}`;
-    document.getElementById('groupList').innerHTML = '<div class="empty-text">点击地图省份查看详细群信息</div>';
+    document.getElementById('groupList').innerHTML = '<div id="mapHint" class="empty-text"></div>';
+    updateMapHint();
   };
 
   if (animate) animateSelectedCardUpdate(applySummary);
@@ -415,24 +465,8 @@ function updateSummaryUI(source, animate = true) {
   State.listQuery = '';
   State.listType = 'all';
   State.listSort = 'default';
-  State.currentDetailProvinceName = '';
-  State.currentDetailRows = [];
-  
   updateSortButtonView();
-  setGlobalSearchEnabled(false, { resetToDefault: false });
-  document.getElementById('overseasToggleBtn')?.classList.remove('active');
-}
-
-function showProvinceDetails(provinceName) {
-  const key = Utils.normalizeProvinceName(provinceName);
-  State.currentDetailProvinceName = provinceName;
-  State.currentDetailRows = key === '非地区' ? (State.provinceGroupsMap.get('__non_regional__') || []) : (State.provinceGroupsMap.get(key) || []);
-  renderCurrentDetail();
-
-  const overseasBtn = document.getElementById('overseasToggleBtn');
-  const nonRegionalBtn = document.getElementById('nonRegionalToggleBtn');
-  if (overseasBtn) overseasBtn.classList.toggle('active', key === '海外');
-  if (nonRegionalBtn) nonRegionalBtn.classList.toggle('active', key === '非地区');
+  selectRegion(null);
 }
 
 // ==========================================
@@ -558,14 +592,17 @@ function animateSelectedCardUpdate(updateFn) {
   const myToken = State.selectedCardAnimToken;
 
   const startHeight = card.getBoundingClientRect().height;
-  card.style.height = `${startHeight}px`;
-  card.classList.add('switching');
-
   updateFn();
 
-  card.style.height = 'auto';
+  card.style.height = '';
   const targetHeight = card.getBoundingClientRect().height;
-  
+  // 长列表通常已达到面板高度上限，筛选、排序时无需反复淡出列表。
+  if (Math.abs(targetHeight - startHeight) < 1) {
+    card.classList.remove('switching');
+    return;
+  }
+
+  card.classList.add('switching');
   card.style.height = `${startHeight}px`;
   void card.offsetHeight; // 强制回流
 
@@ -574,7 +611,10 @@ function animateSelectedCardUpdate(updateFn) {
     card.style.height = `${targetHeight}px`;
   });
 
-  const clear = () => {
+  const clear = (event) => {
+    if (event && (event.target !== card || event.propertyName !== 'height')) return;
+    clearTimeout(fallbackTimer);
+    card.removeEventListener('transitionend', clear);
     if (myToken !== State.selectedCardAnimToken) return;
     if (Utils.isMobileViewport()) {
       applyMobileModeLayout();
@@ -582,14 +622,16 @@ function animateSelectedCardUpdate(updateFn) {
       card.style.height = '';
     }
     card.classList.remove('switching');
-    card.removeEventListener('transitionend', clear);
   };
   card.addEventListener('transitionend', clear);
-  setTimeout(clear, 560);
+  const fallbackTimer = setTimeout(clear, 560);
 }
 
 function hideMapBubble() {
-  document.getElementById('badgeBubble')?.classList.remove('open');
+  State.bubbleAnimToken++;
+  const bubble = document.getElementById('badgeBubble');
+  bubble.classList.remove('open');
+  bubble.inert = true;
   State.activeBubbleState = null;
 }
 
@@ -602,12 +644,11 @@ function placeMapBubble(anchorX, anchorY, transform, animate = false) {
   bubble.style.translate = `${transform.applyX(anchorX)}px ${transform.applyY(anchorY)}px`;
 }
 
-function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
+function showMapBubble(region, anchorX, anchorY) {
   const bubble = document.getElementById('badgeBubble');
   if (!bubble) return;
 
-  const key = Utils.normalizeProvinceName(provinceName);
-  const rows = State.provinceGroupsMap.get(key) || [];
+  const rows = regionRows(region);
   if (!rows.length) return hideMapBubble();
 
   State.bubbleAnimToken++;
@@ -624,7 +665,10 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
   bubble.innerHTML = `
     <md-elevation></md-elevation>
     <div class="map-bubble-scroll">
-      <h3 class="map-bubble-title">${Utils.escapeHTML(provinceName)} · ${rows.length} 个群</h3>
+      <div class="map-bubble-title">
+        <span>${Utils.escapeHTML(region.name)} · ${rows.length} 个群</span>
+        <button type="button" class="bubble-details">查看详情</button>
+      </div>
       ${rows.slice(0, 12).map(item => `
         <article class="map-bubble-item" data-copy="${encodeURIComponent(String(item.info || ''))}" title="点击复制群号">
           <div class="bubble-name-wrap"><span class="bubble-name">${Utils.escapeHTML(item.name || '未命名')}</span></div>
@@ -634,7 +678,8 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
     </div>
   `;
 
-  State.activeBubbleState = { provinceName, anchorX, anchorY };
+  bubble.querySelector('.bubble-details').onclick = () => selectRegion(region);
+  State.activeBubbleState = { anchorX, anchorY };
   placeMapBubble(anchorX, anchorY, d3.zoomTransform(State.mapViewState.viewport.node()), isCurrentlyOpen);
 
   bubble.style.width = 'auto';
@@ -661,6 +706,8 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
   }
 
   requestAnimationFrame(() => {
+    if (myToken !== State.bubbleAnimToken) return;
+    bubble.inert = false;
     bubble.classList.add('open');
     bubble.querySelectorAll('.bubble-name').forEach(el => {
       el.classList.toggle('marquee', el.scrollWidth > el.parentElement.clientWidth + 4);
@@ -671,35 +718,245 @@ function showMapBubbleByProvince(provinceName, anchorX, anchorY) {
 // ==========================================
 // 5. 地图渲染与计算 (Map Rendering)
 // ==========================================
-const MapUtils = {
-  colorByCount: (count, maxCount) => {
-    if (!count) return '#ffdce9';
-    const ratio = Math.max(0, Math.min(1, count / Math.max(1, maxCount)));
-    return ratio > 0.75 ? '#c2185b' : ratio > 0.5 ? '#d94f84' : ratio > 0.25 ? '#ec78a5' : '#f59cc0';
-  },
-  
-  getBadgeOffset: (id) => ({ sh: { dx: 16, dy: -10 }, hk: { dx: 20, dy: -12 }, mc: { dx: -18, dy: 10 }, hb: { dx: 0, dy: 20 }, im: { dx: 0, dy: 0 } }[id] || { dx: 0, dy: 0 }),
-  
-  ensurePointInsideProvince: (pathNode, box, preferred) => {
-    const svg = pathNode?.ownerSVGElement;
-    if (!pathNode || !svg || typeof pathNode.isPointInFill !== 'function') return preferred;
+function showRegionTooltip(event, region) {
+  const parent = parentRegion(region);
+  const name = parent ? `${parent.name} · ${region.name}` : region.name;
+  d3.select('#tooltip').text(`${name} · ${regionRows(region).length} 个群`)
+    .style('left', `${event.clientX + 12}px`).style('top', `${event.clientY + 12}px`)
+    .style('opacity', 1);
+}
 
-    const test = (x, y) => {
-      const pt = svg.createSVGPoint(); pt.x = x; pt.y = y;
-      return pathNode.isPointInFill(pt);
-    };
+function drawProvinces(layer) {
+  return layer.selectAll('path').data(BandoriMap.provinces).join('path')
+    .attr('class', 'province')
+    .attr('id', d => d.id)
+    .attr('aria-label', d => d.name)
+    .attr('d', d => d.d)
+    .on('click', (event, d) => selectRegion(d))
+    .on('pointerenter', (event, d) => {
+      if (event.pointerType !== 'touch') showRegionTooltip(event, d);
+    })
+    .on('pointerleave', () => d3.select('#tooltip').style('opacity', 0));
+}
 
-    const candidates = [
-      [preferred.cx, preferred.cy],
-      [box.x + box.width * 0.5, box.y + box.height * 0.62],
-      [box.x + box.width * 0.35, box.y + box.height * 0.62],
-      [box.x + box.width * 0.65, box.y + box.height * 0.62]
-    ];
+function clickBadge(event, region, x, y) {
+  event.stopPropagation();
+  if (State.invertCtrlBubble ? event.ctrlKey : !event.ctrlKey) showMapBubble(region, x, y);
+  else selectRegion(region);
+}
 
-    for (let [x, y] of candidates) if (test(x, y)) return { cx: x, cy: y };
-    return preferred;
+function drawBadge(layer, region, x = region.x, y = region.y) {
+  const count = regionRows(region).length;
+  const badge = layer.append('g').attr('class', 'count-badge')
+    .attr('aria-label', `${region.name} · ${count} 个群`)
+    .on('click', event => clickBadge(event, region, x, y));
+  badge.append('circle').attr('r', count > 99 ? 13 : 11);
+  badge.append('text').attr('text-anchor', 'middle').attr('dy', '0.35em').text(count > 99 ? '99+' : count);
+  return badge;
+}
+
+// 画布随父层平移、缩放。视口留出余量，在画面移到缓存边缘前请求下一帧。
+function createCityLayer(svgEl, viewport, width, height, fitScale) {
+  const layer = svgEl.parentElement;
+  const canvas = document.createElement('canvas');
+  const pad = Math.min(256, Math.ceil(Math.max(width, height) * 0.18));
+  const w = width + 2 * pad, h = height + 2 * pad;
+  const density = Math.min(window.devicePixelRatio, 2, 2880 / Math.max(w, h));
+  canvas.width = Math.ceil(w * density);
+  canvas.height = Math.ceil(h * density);
+  canvas.className = 'city-layer';
+  canvas.setAttribute('aria-label', '点击城市或区县查看群聊，点击数字预览群聊');
+  svgEl.before(canvas);
+
+  // 直接接收后台位图，避免每帧都在主线程复制像素。命中测试只需要 1×1 的上下文。
+  const offscreen = window.Worker && window.OffscreenCanvas && location.protocol !== 'file:'
+    ? new OffscreenCanvas(1, 1) : null;
+  const bitmap = offscreen?.transferToImageBitmap && offscreen.getContext('2d') && canvas.getContext('bitmaprenderer');
+  const ctx = (bitmap ? offscreen : canvas).getContext('2d');
+
+  const byId = new Map(citiesById);
+  const offsets = { hk: [6, 4], mc: [2, 6] };
+  const markers = cityRegions.map(region => {
+    const [dx, dy] = offsets[region.id] || [0, 0];
+    const name = region.province ? CityMatcher.shortName(region.name) : region.name;
+    return { id: region.id, name, dx, dy, x: region.x + dx, y: region.y + dy, count: regionRows(region).length };
+  }).sort((a, b) => b.count - a.count);
+  const model = {
+    pad, w, h, density, markers, borders: BandoriMap.provinces,
+    regions: cityRegions.map(region => ({ id: region.id, d: region.d, bounds: region.bounds, count: regionRows(region).length })),
+    districts: new Map()
+  };
+
+  let colors, cached, layout, worker, pending, queued;
+  function setDistricts() {
+    const districts = new Map();
+    const districtMarkers = [];
+    for (const district of State.districts) {
+      const { id, parentId, name, x, y } = district;
+      const count = regionRows(district).length;
+      byId.set(id, district);
+      if (!districts.has(parentId)) districts.set(parentId, []);
+      districts.get(parentId).push({ ...district, count });
+      districtMarkers.push({ id, parentId, x, y, name, count });
+    }
+    model.districts = districts;
+    // 全市入口始终保留，区县按群数顺序填补余下位置。
+    model.markers = markers.concat(districtMarkers.sort((a, b) => b.count - a.count));
+    worker?.postMessage({ districts, markers: model.markers });
   }
-};
+
+  function districtLevel(transform) {
+    if (!model.districts.size) return 0;
+    return transform.k >= fitScale * CONFIG.DISTRICT_ZOOM ? 2 : 1;
+  }
+
+  function refresh() {
+    const style = getComputedStyle(canvas);
+    const color = key => style.getPropertyValue('--md-sys-color-' + key).trim();
+    colors = {
+      fill: style.getPropertyValue('--pink-1'), empty: style.color, selected: style.getPropertyValue('--pink-4'),
+      border: color('surface-container-lowest'), primary: color('primary'),
+      onPrimary: color('on-primary'), text: color('on-surface'), font: style.getPropertyValue('--md-ref-typeface-plain')
+    };
+  }
+
+  function covers(transform, margin) {
+    if (!cached) return false;
+    const prev = cached.transform;
+    const ratio = transform.k / prev.k;
+    const left = transform.x - (prev.x + pad) * ratio;
+    const top = transform.y - (prev.y + pad) * ratio;
+    return left <= -margin && top <= -margin && left + w * ratio >= width + margin && top + h * ratio >= height + margin;
+  }
+
+  function present(frame, markers) {
+    const { x, y, k } = frame.transform;
+    canvas.style.transform = `translate3d(${(-x - pad) / k}px, ${(-y - pad) / k}px, 0) scale(${1 / (density * k)})`;
+    cached = frame;
+    layout = markers;
+    layer.classList.toggle('city-covered', covers(d3.zoomTransform(viewport.node()), 0));
+  }
+
+  function update(transform, settled) {
+    layer.classList.toggle('city-covered', covers(transform, 0));
+    // Worker 忙时只记录最后一次请求，避免滚轮和双指缩放积压过期帧。
+    if (pending) {
+      queued = { transform, settled };
+      return;
+    }
+    const selectedId = State.selectedRegion?.id;
+    const level = districtLevel(transform);
+    if (cached && cached.level === level && cached.colors === colors && cached.selectedId === selectedId) {
+      const ratio = transform.k / cached.transform.k;
+      if ((ratio === 1 || (!settled && ratio < 1.45)) && covers(transform, settled ? 0 : 16)) return;
+    }
+    const frame = { transform, colors, selectedId, level };
+    if (worker) {
+      pending = frame;
+      worker.postMessage(frame);
+    } else {
+      const markers = paintCityFrame(ctx, model, frame);
+      if (bitmap) bitmap.transferFromImageBitmap(offscreen.transferToImageBitmap());
+      present(frame, markers);
+    }
+  }
+
+  function destroy() {
+    if (!worker) return;
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  }
+
+  function fallback() {
+    destroy();
+    pending = queued = null;
+    offscreen.width = canvas.width;
+    offscreen.height = canvas.height;
+    if (layer.classList.contains('city-mode')) update(d3.zoomTransform(viewport.node()), true);
+  }
+
+  refresh();
+  if (State.districts.length) setDistricts();
+  if (bitmap) {
+    try {
+      worker = new Worker('./city-renderer.js?v=2');
+      worker.onmessage = ({ data }) => {
+        const frame = pending, next = queued;
+        pending = queued = null;
+        // 过期的选中状态和主题不能覆盖新画面。退回省级后也不必再补绘。
+        if (frame.colors !== colors || frame.selectedId !== State.selectedRegion?.id ||
+            (next && frame.level !== districtLevel(next.transform))) {
+          data.bitmap.close();
+        } else {
+          bitmap.transferFromImageBitmap(data.bitmap);
+          present(frame, data.layout);
+        }
+        if (next && layer.classList.contains('city-mode')) update(next.transform, next.settled);
+      };
+      worker.onerror = event => {
+        event.preventDefault();
+        fallback();
+      };
+      worker.postMessage({ model });
+    } catch {
+      fallback(); // 浏览器禁止 Worker 时沿用同一套同步绘制逻辑。
+    }
+  }
+
+  function hit(event) {
+    if (!cached) return;
+    const transform = d3.zoomTransform(viewport.node());
+    const point = transform.invert(d3.pointer(event, viewport.node()));
+    // 刚缩小时后台可能仍在绘制，不能再选中上一层里即将隐藏的区县。
+    const level = Math.min(cached.level, districtLevel(transform));
+    const x = cached.transform.applyX(point[0]) + pad, y = cached.transform.applyY(point[1]) + pad;
+    const marker = hitCityMarker(layout, x, y);
+    if (marker) {
+      const region = byId.get(marker.id);
+      if (!region.parentId || districtsVisible(region.parentId, level)) return { region, badge: marker.badge };
+    }
+    const contains = region => intersects(region, ...point, ...point) && ctx.isPointInPath(regionPath(region), ...point);
+    for (const region of cityRegions) {
+      if (!contains(region)) continue;
+      if (districtsVisible(region.id, level)) {
+        const district = model.districts.get(region.id)?.find(contains);
+        if (district) return { region: byId.get(district.id) };
+      }
+      return { region };
+    }
+  }
+
+  // 悬停只改一个高亮轮廓，不重画底图。移动手势期间跳过命中测试。
+  const outline = d3.select(svgEl).append('path').attr('class', 'city-hover');
+  let hovered;
+  function clearHover() {
+    if (!hovered) return;
+    hovered = null;
+    outline.attr('d', null);
+    canvas.style.cursor = '';
+    d3.select('#tooltip').style('opacity', 0);
+  }
+  canvas.onpointerleave = clearHover;
+  canvas.onpointermove = event => {
+    if (event.pointerType === 'touch' || viewport.classed('interacting')) return;
+    const region = hit(event)?.region;
+    if (region === hovered) return;
+    clearHover();
+    if (!region) return;
+    hovered = region;
+    canvas.style.cursor = 'pointer';
+    outline.attr('d', region.d);
+    showRegionTooltip(event, region);
+  };
+  canvas.onclick = event => {
+    const target = hit(event);
+    if (target?.badge) clickBadge(event, target.region, target.badge.x, target.badge.y);
+    else if (target) selectRegion(target.region);
+  };
+
+  return { update, refresh, setDistricts, clearHover, destroy };
+}
 
 // 省界只绘制一次作为底图，放大时只补绘可见范围。SVG 继续负责命中测试、选中和徽标。
 function createProvinceCache(svgEl, fitScale, width, height) {
@@ -711,7 +968,7 @@ function createProvinceCache(svgEl, fitScale, width, height) {
   const detail = document.createElement('canvas');
   const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
   if (!context(base) || !context(detail)) return null;
-  const paths = Array.from(svgEl.querySelectorAll('.province'), el => new Path2D(el.getAttribute('d')));
+  base.className = detail.className = 'province-cache';
   const { BASE_WIDTH: w, BASE_HEIGHT: h } = CONFIG;
   // 预留短距离平移的余量，同时限制高清画布的内存占用。
   const pad = 128;
@@ -730,7 +987,9 @@ function createProvinceCache(svgEl, fitScale, width, height) {
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 1.1;
-    for (const path of paths) {
+    for (const province of BandoriMap.provinces) {
+      if (!intersects(province, x, y, x + cols / scale, y + rows / scale)) continue;
+      const path = regionPath(province);
       ctx.fill(path);
       ctx.stroke(path);
     }
@@ -783,7 +1042,7 @@ function createProvinceCache(svgEl, fitScale, width, height) {
   return { refresh, update, preview };
 }
 
-function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache) {
+function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache, updateLevel) {
   const node = viewport.node();
   const panLayer = node.querySelector('#mapPan');
   let frame = 0;
@@ -796,7 +1055,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache) {
     const { x, y, k } = transform;
     // 外层按屏幕像素平移，内层仅在倍率变化时更新。
     panLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-    cache?.preview(transform);
+    if (!updateLevel(transform, false)) cache?.preview(transform);
     if (k !== lastScale) {
       scaleLayer.style.transform = `translateZ(0) scale(${k})`;
       lastScale = k;
@@ -807,7 +1066,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache) {
 
   const zoom = d3.zoom()
     .extent([[0, 0], [width, visibleHeight]])
-    .scaleExtent([fitScale, fitScale * 12])
+    .scaleExtent([fitScale, Math.max(fitScale * 48, 64)])
     .on('start', ({ sourceEvent }) => {
       if (sourceEvent) viewport.classed('interacting', true);
     })
@@ -825,7 +1084,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache) {
         paint();
       }
       node.classList.remove('interacting', 'scaling');
-      cache?.update(transform);
+      if (!updateLevel(transform, true)) cache?.update(transform);
     });
 
   viewport.call(zoom).on('dblclick.zoom', null);
@@ -839,6 +1098,7 @@ function renderChinaMap() {
 
   const w = mapEl.clientWidth || window.innerWidth;
   const h = mapEl.clientHeight || window.innerHeight;
+  State.mapViewState?.destroy();
   svgEl.innerHTML = '';
 
   const card = document.getElementById('selectedCard');
@@ -850,89 +1110,173 @@ function renderChinaMap() {
   const offsetX = (w - CONFIG.BASE_WIDTH * fitScale) / 2;
   const offsetY = (visibleHeight - CONFIG.BASE_HEIGHT * fitScale) / 2;
 
-  china().width(w).height(h).scale(1).language('cn').colorDefault('#ffdce9').colorLake('#ffffff').draw('#mapSvg');
-
   const viewport = d3.select('#mapViewport');
-  const g = d3.select(svgEl).select('g');
+  const g = d3.select(svgEl).append('g');
+  const inset = g.append('g').attr('class', 'map-inset');
+  inset.append('rect').attr('x', 850).attr('y', 540).attr('width', 96).attr('height', 150).attr('rx', 6);
+  inset.append('text').attr('x', 898).attr('y', 682).text('南海诸岛');
 
-  const allCounts = Array.from(State.provinceGroupsMap.entries()).filter(([k]) => k !== '海外').map(([, arr]) => arr.length);
-  const maxCount = allCounts.length ? Math.max(...allCounts) : 1;
-
-  g.selectAll('.province').each(function (d) {
-    const count = State.provinceGroupsMap.get(Utils.normalizeProvinceName(d.name))?.length || 0;
-    d3.select(this).style('fill', MapUtils.colorByCount(count, maxCount));
-  });
-
+  const provincePaths = drawProvinces(g.append('g'));
   const badgeLayer = g.append('g').attr('class', 'count-layer');
-  
-  g.selectAll('.province').each(function (d) {
-    const count = State.provinceGroupsMap.get(Utils.normalizeProvinceName(d.name))?.length || 0;
-    if (!count) return;
-
-    const box = this.getBBox();
-    const preferredAnchor = { cx: box.x + box.width / (d.id === 'im' ? 2.8 : 2), cy: box.y + box.height / (d.id === 'im' ? 1.5 : 2) };
-    const insideAnchor = MapUtils.ensurePointInsideProvince(this, box, preferredAnchor);
-    const offset = MapUtils.getBadgeOffset(d.id);
-    
-    const cx = Math.max(14, Math.min(CONFIG.BASE_WIDTH - 14, insideAnchor.cx + offset.dx));
-    const cy = Math.max(14, Math.min(CONFIG.BASE_HEIGHT - 14, insideAnchor.cy + offset.dy));
-
-    const badge = badgeLayer.append('g').attr('class', 'count-badge')
-      .attr('transform', `translate(${cx},${cy})`);
-      
-    badge.append('circle').attr('r', count > 99 ? 13 : 11);
-    badge.append('text').attr('text-anchor', 'middle').attr('dy', '0.35em').text(count > 99 ? '99+' : count);
-
-    badge.on('click', (event) => {
-      event.stopPropagation();
-      const shouldShowBubble = State.invertCtrlBubble ? !!event.ctrlKey : !event.ctrlKey;
-      
-      if (!shouldShowBubble) {
-        setGlobalSearchEnabled(false);
-        State.selectedProvinceKey = Utils.normalizeProvinceName(d.name);
-        g.selectAll('.province').classed('selected', p => p.id === d.id);
-        showProvinceDetails(d.name);
-        hideMapBubble();
-      } else {
-        showMapBubbleByProvince(d.name, cx, cy);
-      }
-    });
-  });
-
-  g.selectAll('.province').on('click', function (event, d) {
-    setGlobalSearchEnabled(false);
-    State.selectedProvinceKey = Utils.normalizeProvinceName(d.name);
-    g.selectAll('.province').classed('selected', false);
-    d3.select(this).classed('selected', true);
-    showProvinceDetails(d.name);
-    hideMapBubble();
-  });
-
-  if (State.selectedProvinceKey) {
-    g.selectAll('.province').classed('selected', d => Utils.normalizeProvinceName(d.name) === State.selectedProvinceKey);
+  const offsets = { sh: [16, -10], hk: [20, -8], mc: [-14, 12] };
+  for (const province of BandoriMap.provinces) {
+    if (!regionRows(province).length) continue;
+    const [dx, dy] = offsets[province.id] || [0, 0];
+    const x = province.x + dx, y = province.y + dy;
+    drawBadge(badgeLayer, province, x, y).attr('transform', `translate(${x},${y})`);
   }
 
   const cache = createProvinceCache(svgEl, fitScale, w, h);
-  const zoom = bindMapZoom(viewport, svgEl, fitScale, w, visibleHeight, cache);
-  viewport.call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale));
+  let cityLayer;
+  let cityMode = false;
+  let districtMode = false;
+  let lastSelection = State.selectedRegion;
+  let hintLevel = 0;
+  const scaleLayer = svgEl.parentElement;
+  scaleLayer.classList.remove('city-mode', 'city-covered', 'district-mode');
+  provincePaths.classed('selected', d => d === lastSelection);
 
+  function highlight() {
+    if (lastSelection === State.selectedRegion) return;
+    lastSelection = State.selectedRegion;
+    provincePaths.classed('selected', d => d === State.selectedRegion);
+    if (cityMode) cityLayer.update(d3.zoomTransform(viewport.node()), true);
+  }
+
+  function updateLevel(transform, settled) {
+    const showCities = !!cache && transform.k >= fitScale * CONFIG.CITY_ZOOM;
+    const showDistricts = showCities && transform.k >= fitScale * CONFIG.DISTRICT_ZOOM;
+    // 靠近阈值时启动后台线程，首屏无需创建市级画布。
+    if (cache && !cityLayer && transform.k >= fitScale * (CONFIG.CITY_ZOOM - 1)) {
+      cityLayer = createCityLayer(svgEl, viewport, w, h, fitScale);
+    }
+    if (showCities !== cityMode || showDistricts !== districtMode) {
+      cityMode = showCities;
+      districtMode = showDistricts;
+      hideMapBubble();
+      d3.select('#tooltip').style('opacity', 0);
+      // 一次跨过两层时直接返回省份，重庆区县则在整个市级视图保持选中。
+      let region = State.selectedRegion;
+      if (region?.parentId && (!cityMode || (!districtMode && region.parentId !== 'cq'))) {
+        region = parentRegion(region);
+      }
+      if (!cityMode && region?.province) region = parentRegion(region);
+      if (region !== State.selectedRegion) selectRegion(region);
+      scaleLayer.classList.toggle('city-mode', cityMode);
+      scaleLayer.classList.toggle('district-mode', districtMode);
+    }
+    const level = districtMode ? 2 : cityMode ? 1 : 0;
+    if (settled && hintLevel !== level) {
+      hintLevel = level;
+      updateMapHint();
+    }
+    if (cityMode) cityLayer.update(transform, settled);
+    return cityMode;
+  }
+
+  const zoom = bindMapZoom(viewport, svgEl, fitScale, w, visibleHeight, cache, updateLevel);
+  zoom.on('start.hover', () => cityLayer?.clearHover());
   const refreshColors = () => {
     cache?.refresh();
-    cache?.update(d3.zoomTransform(viewport.node()));
+    cityLayer?.refresh();
+    const transform = d3.zoomTransform(viewport.node());
+    if (cityMode) cityLayer.update(transform, true);
+    else cache?.update(transform);
   };
-  State.mapViewState = { viewport, g, zoom, refreshColors, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
+  const previous = State.mapViewState;
+  let transform = d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale);
+  // 改变窗口大小时保持已放大区域的中心点和相对倍率。
+  if (previous) {
+    const old = d3.zoomTransform(viewport.node());
+    const ratio = old.k / previous.baseScale;
+    if (ratio > 1) {
+      const [x, y] = old.invert(previous.center);
+      const scale = Math.min(fitScale * ratio, zoom.scaleExtent()[1]);
+      transform = d3.zoomIdentity.translate(w / 2, visibleHeight / 2).scale(scale).translate(-x, -y);
+    }
+  }
+  State.mapViewState = {
+    viewport, zoom, highlight, refreshColors, destroy: () => cityLayer?.destroy(),
+    districtsReady() {
+      cityLayer?.setDistricts();
+      if (cityMode) cityLayer.update(d3.zoomTransform(viewport.node()), true);
+    },
+    width: w, height: h, center: [w / 2, visibleHeight / 2],
+    baseScale: fitScale, baseTranslate: [offsetX, offsetY]
+  };
+  viewport.call(zoom.transform, transform);
 }
 
 // ==========================================
 // 6. 数据请求 (Data Fetching)
 // ==========================================
+// 直接双击 index.html 时无法 fetch 同目录的 JSON。多个城市共用一次本地脚本加载。
+let localDataReady;
+async function readPackedData(key) {
+  localDataReady ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = './local-data.js?v=1';
+    script.onload = () => { script.remove(); resolve(); };
+    script.onerror = () => {
+      script.remove();
+      localDataReady = null;
+      reject(new Error('无法加载本地数据包'));
+    };
+    document.head.append(script);
+  });
+  await localDataReady;
+  return globalThis.BandoriLocalData[key]();
+}
+
+async function readProjectJson(url) {
+  if (location.protocol === 'file:' && url.startsWith('./')) return readPackedData(url.slice(2));
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return response.json();
+}
+
+async function readDistricts(parentId) {
+  const key = `districts/${parentId}.json`;
+  if (location.protocol !== 'file:') {
+    try {
+      const response = await fetch(`./${key}?v=1`);
+      if (response.ok) {
+        const rows = await response.json();
+        if (Array.isArray(rows) && rows.length) return rows;
+      }
+    } catch {
+      // 静态服务缺少分包或返回了 HTML 时，改用随站点提供的边界。
+    }
+  }
+  return readPackedData(key);
+}
+
+async function loadDistricts() {
+  // 在合并去重后判断门槛。边界按城市分包，首屏省级地图无需等待这些请求。
+  const groups = State.cityGroupsMap;
+  const parents = Object.keys(BandoriMap.districts).filter(id => {
+    const region = citiesById.get(id);
+    return !region.province || regionRows(region).length > CONFIG.DISTRICT_GROUP_THRESHOLD;
+  });
+  const files = await Promise.all(parents.map(async parentId => {
+    try {
+      const districts = await readDistricts(parentId);
+      return districts.map(row => ({ ...row, parentId }));
+    } catch (error) {
+      console.warn(`无法加载${citiesById.get(parentId).name}区县边界，保留全市视图`, error);
+      return [];
+    }
+  }));
+  if (groups !== State.cityGroupsMap) return; // 刷新前的请求已失效
+  State.districts = files.flat();
+  State.mapViewState.districtsReady();
+}
+
 async function reloadBandoriData() {
   let rows = [], source = 'none';
   for (const url of [CONFIG.API_URL, ...CONFIG.FALLBACK_URLS]) {
     try {
-      const resp = await fetch(url, { cache: 'no-store' });
-      if (!resp.ok) continue;
-      const json = await resp.json();
+      const json = await readProjectJson(url);
       if (json?.data && Array.isArray(json.data)) {
         rows = json.data; source = url; break;
       }
@@ -966,25 +1310,22 @@ async function reloadBandoriData() {
   }
 
   try {
-    const polymerResp = await fetch(CONFIG.POLYMERIZATION_URL, { cache: 'no-store' });
-    if (polymerResp.ok) {
-      const polymerJson = await polymerResp.json();
-      if (polymerJson?.data && Array.isArray(polymerJson.data)) {
-        const apiInfoSet = new Set(rows.map(item => String(item.info || '').trim()).filter(Boolean));
-        const mergedRows = rows.slice();
+    const polymerJson = await readProjectJson(CONFIG.POLYMERIZATION_URL);
+    if (polymerJson?.data && Array.isArray(polymerJson.data)) {
+      const apiInfoSet = new Set(rows.map(item => String(item.info || '').trim()).filter(Boolean));
+      const mergedRows = rows.slice();
 
-        polymerJson.data.forEach((item) => {
-          const infoKey = String(item.info || '').trim();
-          if (infoKey && apiInfoSet.has(infoKey)) return;
-          mergedRows.push(item);
-        });
+      polymerJson.data.forEach((item) => {
+        const infoKey = String(item.info || '').trim();
+        if (infoKey && apiInfoSet.has(infoKey)) return;
+        mergedRows.push(item);
+      });
 
-        rows = mergedRows;
-        if (source !== 'none') {
-          source += ' + 作者收集';
-        } else {
-          source = CONFIG.POLYMERIZATION_URL;
-        }
+      rows = mergedRows;
+      if (source !== 'none') {
+        source += ' + 作者收集';
+      } else {
+        source = CONFIG.POLYMERIZATION_URL;
       }
     }
   } catch (e) {}
@@ -992,6 +1333,11 @@ async function reloadBandoriData() {
   State.bandoriRows = rows;
   State.currentDataSource = source;
   State.provinceGroupsMap = new Map();
+  State.cityGroupsMap = new Map();
+  State.rowCities = new Map();
+  State.districts = [];
+  State.districtGroupsMap = new Map();
+  State.rowDistricts = new Map();
   
   rows.forEach(item => {
     const key = item.type === 'non-regional'
@@ -1000,11 +1346,25 @@ async function reloadBandoriData() {
     if (!key) return;
     if (!State.provinceGroupsMap.has(key)) State.provinceGroupsMap.set(key, []);
     State.provinceGroupsMap.get(key).push(item);
+
+    // 城市索引只引用已经去重的原记录，省级及全局列表仍保留未匹配的群。
+    const city = matchCity(item, key);
+    if (city) {
+      State.rowCities.set(item, city);
+      if (!State.cityGroupsMap.has(city.id)) State.cityGroupsMap.set(city.id, []);
+      State.cityGroupsMap.get(city.id).push(item);
+    }
+    // 区县归属只影响下一级及文字搜索。直辖市直接从省级记录匹配。
+    const district = matchDistrict(item, city?.id || provinces.get(key)?.id);
+    if (!district) return;
+    State.rowDistricts.set(item, district);
+    if (!State.districtGroupsMap.has(district.id)) State.districtGroupsMap.set(district.id, []);
+    State.districtGroupsMap.get(district.id).push(item);
   });
 
   updateSummaryUI(source, false);
   renderChinaMap();
-  if (State.selectedProvinceKey === '海外') showProvinceDetails('海外');
+  await loadDistricts();
 }
 
 // ==========================================
@@ -1038,7 +1398,14 @@ function bindAllStaticEvents() {
   // 2. 列表工具栏
   document.getElementById('searchInput')?.addEventListener('input', (e) => { State.listQuery = e.target.value.trim().toLowerCase(); renderCurrentDetail(); });
   document.getElementById('typeFilter')?.addEventListener('change', (e) => { State.listType = e.target.value || 'all'; renderCurrentDetail(); });
-  document.getElementById('globalSearchBtn')?.addEventListener('click', () => { setGlobalSearchEnabled(!State.globalSearchEnabled, { resetToDefault: true }); renderCurrentDetail(); });
+  document.getElementById('globalSearchBtn')?.addEventListener('click', () => {
+    if (State.globalSearchEnabled) updateSummaryUI(State.currentDataSource);
+    else selectRegion(null, true);
+  });
+  document.getElementById('showProvinceBtn')?.addEventListener('click', () => {
+    const parent = parentRegion(State.selectedRegion);
+    if (parent) selectRegion(parent);
+  });
   document.getElementById('sortBar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.sort-btn');
     if (btn) { State.listSort = btn.getAttribute('data-sort') || 'default'; updateSortButtonView(); renderCurrentDetail(); }
@@ -1076,22 +1443,9 @@ function bindAllStaticEvents() {
     }
   });
 
-  // 4. 海外切换
-  document.getElementById('overseasToggleBtn')?.addEventListener('click', () => {
-    setGlobalSearchEnabled(false);
-    State.selectedProvinceKey = '海外';
-    showProvinceDetails('海外');
-    hideMapBubble();
-    State.mapViewState?.g.selectAll('.province').classed('selected', false);
-  });
-
-  document.getElementById('nonRegionalToggleBtn')?.addEventListener('click', () => {
-    setGlobalSearchEnabled(false);
-    State.selectedProvinceKey = '非地区';
-    showProvinceDetails('非地区');
-    hideMapBubble();
-    State.mapViewState?.g.selectAll('.province').classed('selected', false);
-  });
+  // 4. 海外与非地区切换
+  document.getElementById('overseasToggleBtn')?.addEventListener('click', () => selectRegion({ name: '海外' }));
+  document.getElementById('nonRegionalToggleBtn')?.addEventListener('click', () => selectRegion({ name: '非地区' }));
 
   // 5. 点击空白处关闭气泡
   document.getElementById('map')?.addEventListener('click', (e) => {
@@ -1198,10 +1552,23 @@ async function init() {
   await reloadBandoriData();
 }
 
-// 监听窗口尺寸变化 (防抖)
-window.addEventListener('resize', Utils.debounce(() => {
+// 首屏可能收到相同尺寸的 resize。手势期间替换 SVG 会让后续触摸事件丢失。
+function resizeMap() {
+  const view = State.mapViewState;
+  const map = document.getElementById('map');
+  if (!view) return applyMobileModeLayout();
+  if (map.clientWidth === view.width && map.clientHeight === view.height) return;
+  if (view.viewport.classed('interacting')) {
+    view.zoom.on('end.resize', () => {
+      view.zoom.on('end.resize', null);
+      requestAnimationFrame(resizeMap);
+    });
+    return;
+  }
   applyMobileModeLayout();
   renderChinaMap();
-}, 150)); // 150ms 防抖，大幅降低缩放时的浏览器性能损耗
+}
+
+window.addEventListener('resize', Utils.debounce(resizeMap, 150));
 
 init();
