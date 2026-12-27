@@ -14,6 +14,7 @@ const State = {
   provinceGroupsMap: new Map(),
   selectedProvinceKey: null,
   mapViewState: null,
+  scaleReleaseTimer: null,
   
   // UI 状态
   selectedCardAnimToken: 0,
@@ -703,12 +704,15 @@ const MapUtils = {
 function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
   const node = viewport.node();
   let frame = 0;
+  clearTimeout(State.scaleReleaseTimer);
+  viewport.classed('scaling', false);
 
   function paint() {
     frame = 0;
     const transform = d3.zoomTransform(node);
     const { x, y, k } = transform;
-    svgEl.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    // 保持合成层稳定，开始平移时无需重新栅格化整张地图。
+    svgEl.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${k})`;
     const bubble = State.activeBubbleState;
     if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);
   }
@@ -717,9 +721,14 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
     .extent([[0, 0], [width, visibleHeight]])
     .scaleExtent([fitScale, fitScale * 12])
     .on('start', ({ sourceEvent }) => {
+      clearTimeout(State.scaleReleaseTimer);
       if (sourceEvent) viewport.classed('interacting', true);
     })
-    .on('zoom', () => {
+    .on('zoom', ({ sourceEvent }) => {
+      // 第二根手指可能在手势开始后才落下。
+      if (sourceEvent?.type === 'wheel' || sourceEvent?.touches?.length > 1) {
+        node.classList.toggle('scaling', true);
+      }
       // 同一帧内只读取最后一次手势位置，地图和气泡一起更新。
       if (!frame) frame = requestAnimationFrame(paint);
     })
@@ -729,6 +738,10 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
         paint();
       }
       viewport.classed('interacting', false);
+      // 缩放后紧接着拖动时复用当前图层，等操作停下再恢复高清绘制。
+      if (node.classList.contains('scaling')) {
+        State.scaleReleaseTimer = setTimeout(() => node.classList.remove('scaling'), 180);
+      }
     });
 
   viewport.call(zoom).on('dblclick.zoom', null);

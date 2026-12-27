@@ -194,7 +194,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-#mapViewport.interacting #mapSvg {
+#mapViewport.scaling #mapSvg {
   will-change: transform;
 }
 
