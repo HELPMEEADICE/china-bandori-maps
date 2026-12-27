@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { Script } = require('node:vm');
+const { Script, createContext } = require('node:vm');
 
 const read = file => readFileSync(join(__dirname, '..', file), 'utf8');
 const html = read('index.html');
@@ -38,4 +38,22 @@ test('拆分后的省级与市级地图数据与完整 map-data.js 一致', () =
   assert.deepEqual(districts, full.districts);
   assert.ok(html.includes('./provinces-data.js'), 'index.html 应优先加载轻量省级数据');
   assert.ok(!html.includes('<script defer src="./map-data.js'), '首屏不应同步阻塞加载完整 map-data.js');
+});
+
+test('浏览器经典脚本环境下按需加载省市数据与匹配器可正常初始化', () => {
+  const sandbox = { console };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  const ctx = createContext(sandbox);
+  for (const file of ['provinces-data.js', 'cities-data.js', 'locations.js', 'city-matcher.js', 'city-renderer.js']) {
+    new Script(read(file), { filename: file }).runInContext(ctx);
+  }
+  const matchCity = sandbox.CityMatcher.create(sandbox.BandoriMap.cities);
+  assert.equal(matchCity({ name: '南京市①群', type: 'region' }, '江苏')?.name, '南京市');
+  const allDistricts = Object.entries(sandbox.BandoriMap.districts).flatMap(
+    ([parentId, names]) => Object.entries(names).map(([id, name]) => ({ id, name, parentId }))
+  );
+  const matchDistrict = sandbox.CityMatcher.createDistrictMatcher(allDistricts);
+  assert.equal(matchDistrict({ name: '重庆永川同好会', type: 'region' }, 'cq')?.name, '永川区');
 });

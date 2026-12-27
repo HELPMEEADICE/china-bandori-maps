@@ -1362,7 +1362,7 @@ body {
   }
 
   .intro-card-content {
-    max-height: min(68dvh, calc(100dvh - 88px));
+    max-height: min(78dvh, calc(100dvh - 48px));
     padding: 12px;
   }
 

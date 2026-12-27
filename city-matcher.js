@@ -1,6 +1,6 @@
 (function (global) {
   function getLocations() {
-    return typeof module !== 'undefined' ? require('./locations.js') : globalThis.BandoriLocations;
+    return typeof module !== 'undefined' ? require('./locations.js') : BandoriLocations;
   }
   // 仅列出地图已细分的省、自治区，名称与对应城市的行政区全名一致。
   const capitals = {

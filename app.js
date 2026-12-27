@@ -699,7 +699,7 @@ function placeMapBubble(anchorX, anchorY, transform, animate = false) {
   const vh = mapEl.clientHeight || window.innerHeight;
 
   // 若锚点已随拖拽/缩放移出视口外，自动关闭气泡避免悬空或裁切。
-  if (bubble.classList.contains('open') && (rawX < -48 || rawX > vw + 48 || rawY < -48 || rawY > vh + 48)) {
+  if (bubble.classList.contains('open') && (rawX < -16 || rawX > vw + 16 || rawY < -16 || rawY > vh + 16)) {
     hideMapBubble();
     return;
   }
@@ -1603,7 +1603,7 @@ function ensureCitySupport() {
   citySupportPromise = Promise.all([
     loadScriptOnce('./cities-data.js?v=1'),
     loadScriptOnce('./locations.js?v=1'),
-    loadScriptOnce('./city-matcher.js?v=4'),
+    loadScriptOnce('./city-matcher.js?v=5'),
     loadScriptOnce('./city-renderer.js?v=4'),
   ]).then(() => {
     subdivided = new Set(BandoriMap.cities.map(c => c.province));
@@ -1630,11 +1630,15 @@ function ensureCitySupport() {
 
 function scheduleIdleCitySupport() {
   if (citySupportReady || citySupportPromise) return;
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(() => ensureCitySupport(), { timeout: 2200 });
-  } else {
-    setTimeout(() => ensureCitySupport(), 700);
-  }
+  const trigger = () => {
+    if (citySupportReady || citySupportPromise) return;
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => ensureCitySupport(), { timeout: 2500 });
+    } else {
+      ensureCitySupport();
+    }
+  };
+  setTimeout(trigger, 1200);
 }
 
 function ensureDistrictsForView(transform, width, height, fitScale) {
