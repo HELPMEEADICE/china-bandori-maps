@@ -14,7 +14,6 @@ const State = {
   provinceGroupsMap: new Map(),
   selectedProvinceKey: null,
   mapViewState: null,
-  scaleReleaseTimer: null,
   
   // UI 状态
   selectedCardAnimToken: 0,
@@ -169,6 +168,7 @@ function applyThemePreference() {
   }
   updateThemeMetaColor(effectiveTheme);
   updateThemeSwitchUI();
+  State.mapViewState?.refreshColors();
 }
 
 function setThemePreference(preference) {
@@ -701,18 +701,106 @@ const MapUtils = {
   }
 };
 
-function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
+// 省界只绘制一次作为底图，放大时只补绘可见范围。SVG 继续负责命中测试、选中和徽标。
+function createProvinceCache(svgEl, fitScale, width, height) {
+  const layer = svgEl.parentElement;
+  layer.querySelectorAll('canvas').forEach(canvas => canvas.remove());
+  layer.classList.remove('cached');
+  if (!window.Path2D) return null;
+  const base = document.createElement('canvas');
+  const detail = document.createElement('canvas');
+  const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
+  if (!context(base) || !context(detail)) return null;
+  const paths = Array.from(svgEl.querySelectorAll('.province'), el => new Path2D(el.getAttribute('d')));
+  const { BASE_WIDTH: w, BASE_HEIGHT: h } = CONFIG;
+  // 预留短距离平移的余量，同时限制高清画布的内存占用。
+  const pad = 128;
+  const density = Math.min(window.devicePixelRatio, 2, 2560 / (Math.max(width, height) + 2 * pad));
+  const baseScale = Math.min(2, fitScale * density * 1.5);
+  let fill, stroke, region;
+
+  function draw(canvas, x, y, scale, pixelWidth, pixelHeight) {
+    const cols = Math.ceil(pixelWidth), rows = Math.ceil(pixelHeight);
+    if (canvas.width !== cols) canvas.width = cols;
+    if (canvas.height !== rows) canvas.height = rows;
+    const ctx = context(canvas);
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, cols, rows);
+    ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.1;
+    for (const path of paths) {
+      ctx.fill(path);
+      ctx.stroke(path);
+    }
+    canvas.style.transform = `translate(${x}px, ${y}px) scale(${1 / scale})`;
+  }
+
+  // 高清区域覆盖整个视口时隐藏底图，拖出边缘时再用底图补齐。
+  function covers({ x, y, k }) {
+    if (!region) return false;
+    const ratio = k / region.k;
+    const left = x - (region.x + pad) * ratio;
+    const top = y - (region.y + pad) * ratio;
+    return left <= 0 && top <= 0 && left + (width + 2 * pad) * ratio >= width &&
+      top + (height + 2 * pad) * ratio >= height;
+  }
+
+  function preview(transform) {
+    const opacity = covers(transform) ? '0' : '1';
+    if (base.style.opacity !== opacity) base.style.opacity = opacity;
+  }
+
+  function update(transform) {
+    const { x, y, k } = transform;
+    const scale = k * density;
+    if (scale <= baseScale) {
+      detail.hidden = true;
+      base.style.opacity = '1';
+      region = null;
+      return;
+    }
+    if (region?.k === k && covers(transform)) return;
+    region = transform;
+    const left = (-x - pad) / k, top = (-y - pad) / k;
+    draw(detail, left, top, scale, (width + 2 * pad) * density, (height + 2 * pad) * density);
+    base.style.opacity = '0';
+    detail.hidden = false;
+  }
+
+  function refresh() {
+    const colors = getComputedStyle(layer);
+    fill = colors.getPropertyValue('--pink-1');
+    stroke = colors.getPropertyValue('--md-sys-color-surface-container-lowest');
+    draw(base, 0, 0, baseScale, w * baseScale, h * baseScale);
+    region = null;
+  }
+
+  refresh();
+  layer.prepend(base, detail);
+  layer.classList.add('cached');
+  return { refresh, update, preview };
+}
+
+function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache) {
   const node = viewport.node();
+  const panLayer = node.querySelector('#mapPan');
   let frame = 0;
-  clearTimeout(State.scaleReleaseTimer);
-  viewport.classed('scaling', false);
+  let lastScale;
+  const scaleLayer = svgEl.parentElement;
 
   function paint() {
     frame = 0;
     const transform = d3.zoomTransform(node);
     const { x, y, k } = transform;
-    // 保持合成层稳定，开始平移时无需重新栅格化整张地图。
-    svgEl.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${k})`;
+    // 外层按屏幕像素平移，内层仅在倍率变化时更新。
+    panLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    cache?.preview(transform);
+    if (k !== lastScale) {
+      scaleLayer.style.transform = `translateZ(0) scale(${k})`;
+      lastScale = k;
+    }
     const bubble = State.activeBubbleState;
     if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);
   }
@@ -721,7 +809,6 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
     .extent([[0, 0], [width, visibleHeight]])
     .scaleExtent([fitScale, fitScale * 12])
     .on('start', ({ sourceEvent }) => {
-      clearTimeout(State.scaleReleaseTimer);
       if (sourceEvent) viewport.classed('interacting', true);
     })
     .on('zoom', ({ sourceEvent }) => {
@@ -732,16 +819,13 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
       // 同一帧内只读取最后一次手势位置，地图和气泡一起更新。
       if (!frame) frame = requestAnimationFrame(paint);
     })
-    .on('end', () => {
+    .on('end', ({ transform }) => {
       if (frame) {
         cancelAnimationFrame(frame);
         paint();
       }
-      viewport.classed('interacting', false);
-      // 缩放后紧接着拖动时复用当前图层，等操作停下再恢复高清绘制。
-      if (node.classList.contains('scaling')) {
-        State.scaleReleaseTimer = setTimeout(() => node.classList.remove('scaling'), 180);
-      }
+      node.classList.remove('interacting', 'scaling');
+      cache?.update(transform);
     });
 
   viewport.call(zoom).on('dblclick.zoom', null);
@@ -828,10 +912,15 @@ function renderChinaMap() {
     g.selectAll('.province').classed('selected', d => Utils.normalizeProvinceName(d.name) === State.selectedProvinceKey);
   }
 
-  const zoom = bindMapZoom(viewport, svgEl, fitScale, w, visibleHeight);
+  const cache = createProvinceCache(svgEl, fitScale, w, h);
+  const zoom = bindMapZoom(viewport, svgEl, fitScale, w, visibleHeight, cache);
   viewport.call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale));
 
-  State.mapViewState = { viewport, g, zoom, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
+  const refreshColors = () => {
+    cache?.refresh();
+    cache?.update(d3.zoomTransform(viewport.node()));
+  };
+  State.mapViewState = { viewport, g, zoom, refreshColors, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
 }
 
 // ==========================================
