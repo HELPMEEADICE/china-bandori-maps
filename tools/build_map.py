@@ -6,11 +6,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
+import shapefile
 import shapely as geo
 from shapely.geometry import shape
 
 
-# 保留原地图的省份 ID，直辖市、港澳台不细分。
+# 保留原地图的省份 ID，直辖市直接关联下辖区县。
 PROVINCES = {
     "11": ("bj", "北京"), "12": ("tj", "天津"), "13": ("hb", "河北"),
     "14": ("sx", "山西"), "15": ("im", "内蒙古"), "21": ("ln", "辽宁"),
@@ -42,23 +43,23 @@ def fit(geometries, x, y, width, height):
     scale = min(width / (right - left), height / (bottom - top))
     center = np.array([(left + right) / 2, (top + bottom) / 2])
     offset = np.array([x + width / 2, y + height / 2])
-    return geo.transform(geometries, lambda points: (points - center) * scale + offset)
+    return lambda points: (points - center) * scale + offset
 
 
-def region(code, name, geometry):
+def region(code, name, geometry, precision=1):
     # 最大内切圆的圆心不会像包围盒中心那样落在海里或邻市。
     main = max(geo.get_parts(geometry), key=lambda p: p.area)
     x, y = geo.maximum_inscribed_circle(main, tolerance=0.05).coords[0]
     paths = []
     for polygon in geo.get_parts(geo.orient_polygons(geometry)):
         for ring in geo.get_rings(polygon):
-            coords = np.round(ring.coords[:-1], 1)
+            coords = np.round(ring.coords[:-1], precision)
             if not geo.Polygon(coords).area:
                 continue
             points = " ".join(f"{a:g},{b:g}" for a, b in coords)
             paths.append("M" + points + "Z")
     # 浏览器据此排除视口外的区域，无需为所有路径创建 SVG 节点再调用 getBBox。
-    bounds = [round(value, 1) for value in geometry.bounds]
+    bounds = [round(value, precision) for value in geometry.bounds]
     return dict(id=code, name=name, x=round(x, 2), y=round(y, 2), bounds=bounds, d="".join(paths))
 
 
@@ -84,8 +85,10 @@ def build(source, districts):
     shapes = geo.coverage_simplify(shapes, 0.04)
     shapes = geo.transform(shapes, project)
     inset = np.array(codes) == "460300"  # 三沙市单独放入南海诸岛插图
-    shapes[~inset] = fit(shapes[~inset], 10, 10, 940, 680)
-    shapes[inset] = fit(shapes[inset], 858, 548, 80, 118)
+    mainland_fit = fit(shapes[~inset], 10, 10, 940, 680)
+    inset_fit = fit(shapes[inset], 858, 548, 80, 118)
+    shapes[~inset] = geo.transform(shapes[~inset], mainland_fit)
+    shapes[inset] = geo.transform(shapes[inset], inset_fit)
 
     groups = defaultdict(list)
     cities = []
@@ -101,15 +104,69 @@ def build(source, districts):
 
     provinces = [region(id_, name, geo.coverage_union_all(groups[prefix]))
                  for prefix, (id_, name) in PROVINCES.items()]
-    return provinces, cities
+    parents = {PROVINCES[code[:2]][0] if code.endswith("0000") else code: geometry
+               for code, geometry in zip(codes, shapes)}
+    return provinces, cities, parents, mainland_fit, inset_fit
+
+
+def align_districts(shapes, parent):
+    # 市界已经按全图比例简化。用原市界和区县边界共同分割平面，将沿边小碎片
+    # 合回最近的区县。这样放大时市界与区县外沿重合，不会露出双线或底色。
+    parent = geo.set_precision(geo.set_precision(parent, 0.1), 0.01)
+    shapes = geo.set_precision(shapes, 0.01)
+    edges = geo.union_all([parent.boundary, *geo.boundary(shapes)])
+    pieces = geo.get_parts(geo.polygonize(geo.get_parts(edges)))
+    centers = geo.point_on_surface(geo.set_precision(pieces, 0))
+    inside = geo.contains(parent, centers)
+    owners = geo.STRtree(shapes).nearest(centers[inside])
+    fragments = defaultdict(list)
+    for owner, piece in zip(owners, pieces[inside]):
+        fragments[owner].append(piece)
+    return [geo.coverage_union_all(fragments[i]) if fragments[i] else original
+            for i, original in enumerate(shapes)]
+
+
+def build_districts(source, output, parents, mainland_fit, inset_fit):
+    groups = defaultdict(list)
+    directory = {}
+    with shapefile.Reader(str(source)) as features:
+        for feature in features.iterShapeRecords():
+            record = feature.record
+            code, parent = record["区划码"], record["地级码"]
+            if code[:2] in ("11", "12", "31", "50"):
+                parent = PROVINCES[code[:2]][0]
+            # 排除已展示的省直辖县级单位和不设区的地级市自身。
+            if parent == "0" or code in ("0", parent):
+                continue
+            groups[parent].append((code, record["地名"], shape(feature.shape.__geo_interface__)))
+
+    output.mkdir(exist_ok=True)
+    for parent, entries in sorted(groups.items()):
+        codes, names, shapes = zip(*sorted(entries))
+        directory[parent] = dict(zip(codes, names))
+        # 相邻区县共用简化后的边。使用底图由全国范围确定的比例和偏移量。
+        shapes = geo.coverage_simplify(geo.set_precision(shapes, 1e-7), 0.012)
+        transform = inset_fit if parent == "460300" else mainland_fit
+        shapes = geo.transform(shapes, lambda points: transform(project(points)))
+        shapes = align_districts(shapes, parents[parent])
+        rows = [region(code, name, geometry, 2) for code, name, geometry in zip(codes, names, shapes)]
+        assert all(row["d"] for row in rows), parent
+        data = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
+        (output / f"{parent}.json").write_text(f"[\n{data}\n]\n", encoding="utf-8", newline="\n")
+    return directory
 
 
 if __name__ == "__main__":
-    provinces, cities = build(Path(sys.argv[1]), district_names(Path(sys.argv[2])))
+    provinces, cities, parents, mainland_fit, inset_fit = build(Path(sys.argv[1]), district_names(Path(sys.argv[2])))
     output = Path(__file__).resolve().parents[1] / "map-data.js"
+    directory = build_districts(Path(sys.argv[3]), output.parent / "districts", parents, mainland_fit, inset_fit)
     with output.open("w", encoding="utf-8", newline="\n") as file:
-        file.write("// Generated by tools/build_map.py from cn-atlas 0.1.2 (ISC) and china-division 2.7.0 (WTFPL). See README.md.\n")
+        file.write("// Generated by tools/build_map.py from cn-atlas 0.1.2, china-division 2.7.0 and Rui Cheng's CTAmap (2023). See README.md.\n")
         file.write("const BandoriMap = {\n")
+        file.write("  districts: {\n")
+        for parent, names in directory.items():
+            file.write(f'    "{parent}": ' + json.dumps(names, ensure_ascii=False, separators=(",", ":")) + ",\n")
+        file.write("  },\n")
         for key, rows in [("provinces", provinces), ("cities", cities)]:
             file.write(f"  {key}: [\n")
             for row in rows:

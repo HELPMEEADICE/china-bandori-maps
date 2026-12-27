@@ -34,14 +34,22 @@
 | 在线接口 | `https://mapapi.enldm.cyou/api/bandori` |
 | 本地兜底数据 | `./bandori.json` |
 
-## 实验功能 · 按城市找群
+## 实验功能 · 按城市和区县找群
 
-把地图放大到初始视图的 **3 倍**（桌面端连续点 7 次“放大”），即可看到市界和城市群数。点击区域或地名查看列表，点击数字预览群聊。标注密集时会优先显示群数，继续放大可看到更多地名。缩小到 3 倍以下，或点击详情中的“返回”按钮，可以查看该省的群聊。
+| 相对初始视图的倍率 | 地图显示范围 |
+|---|---|
+| 小于 3 倍 | 省级区域及全部群聊 |
+| 3 倍起 | 显示市界和城市群数，重庆同时显示全部 38 个区县 |
+| 8 倍起 | 北京、天津、上海也显示区县。其他设区城市有 6 个或更多群聊时显示下辖区县 |
 
-- 省级视图保留全部群。市级视图覆盖 333 个地级行政区和 32 个省、自治区直辖的县级行政区。直辖市、港澳台仍按原区域显示。
-- 群聊去重、合并后，在 `province` 所属省内匹配。优先读取 `city` / `city_name` 和六位行政区划代码 `adcode` / `city_adcode`，否则从 `name`、`raw_text` 中识别地名、区县和部分校名。全局搜索和省级列表也支持按匹配到的城市名检索。
+地图按合并去重后的全市群数判断，搜索和筛选不会改变边界。市级视图覆盖 333 个地级行政区和 32 个省、自治区直辖的县级行政区。港澳台及不设区的城市保持原有范围。
+
+实心数字代表全市总数，描边数字代表该区县的群数。点击数字预览群聊，点击区域或地名查看列表。地名密集时可继续放大。点击“返回”逐级查看上级群聊，缩小时选中的区域会随地图层级切换。
+
+- 在 `province` 所属省内匹配城市，再在所属市内匹配区县。优先读取 `city` / `city_name`、`district` / `district_name` 和六位代码 `adcode` / `city_adcode` / `district_adcode`，否则从 `name`、`raw_text` 中识别地名和校名。支持搜索已匹配的城市名和区县名。
 - 群名只有 `★` 或编号星标（如 `★①`、`★②`）的地区群，未注明具体城市时计入本省省会或自治区首府。普通群名中的装饰星号不影响归属。
-- 只有省名、出现多座城市或无法确定归属时，群聊仍可在省级和全局列表找到。海外和非地区群不参与匹配。校群可能有多个校区，维护数据时可显式填写城市，例如 `{"province":"广东","city":"珠海市","name":"中山大学珠海校区","type":"school"}`。
+- 全市地区群（含已定位到省会的星标群）未指明区县时，按市政府驻地归区。校群优先按具体校区匹配，未写校区时按校本部、主校区或公开联系地址推断。可在数据中明确指定，例如 `{"province":"四川","city":"成都市","district":"双流区","name":"四川大学江安校区","type":"school"}`。
+- 跨区群、无法确定具体校址的校群仍可从全市查看。城市不明确时保留在省级和全局列表。海外和非地区群不参与匹配。
 
 ## ⭐ Star History
 
@@ -256,6 +264,8 @@ graph TD
     MAP[map-data.js] --> SVG[地图绘制]
     MAP --> RENDER[city-renderer.js] --> SVG
     MAP --> MATCH[city-matcher.js] --> JS
+    LOC[locations.js] --> MATCH
+    DIST[districts/*.json] --> RENDER
     D3[D3.js] --> SVG
     DATA[bandori.json / API] --> JS
     STATE --> UI
@@ -272,7 +282,9 @@ graph TD
 ├─ styles.css              # 样式、动画、响应式布局
 ├─ app.js                  # 交互逻辑与状态管理
 ├─ map-data.js             # 省市路径、标注位置与区县名称
-├─ city-matcher.js         # 自动匹配城市
+├─ districts/              # 按上级城市拆分的区县路径
+├─ locations.js            # 市政府驻地、学校和校区归属
+├─ city-matcher.js         # 自动匹配城市和区县
 ├─ city-renderer.js        # 绘制可见市界、群数和地名
 ├─ tools/build_map.py      # 重新生成地图数据
 ├─ tests/                  # 用 node --test 运行测试
@@ -331,20 +343,24 @@ flowchart LR
 | 1 | 在线 API | `https://mapapi.enldm.cyou/api/bandori` |
 | 2 | 本地兜底 | `./bandori.json` |
 
-### 省市地图数据
+### 省市区县地图数据
 
 `map-data.js` 已随站点提供，部署时无需构建。边界来自 [cn-atlas 0.1.2](https://github.com/BarbarossaWang/cn-atlas)（Amll，ISC，2023 年版），区县名称来自 [china-division 2.7.0](https://github.com/modood/Administrative-divisions-of-China)（modood，WTFPL）。市界经简化和投影后再合并为省界，南海诸岛采用插图展示。地图用于示意，未实时同步行政区划变更。
 
-仅更新底图时需要重新生成资源。以下命令在仓库根目录运行，使用 Python 3 和 npm，建议在独立的 Python 环境中安装依赖。
+区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录并使用 HTTP 服务。浏览器只请求符合条件的城市分包，某个分包请求失败时该市保留市级视图。
+
+市政府驻地及校址见 [locations.js](./locations.js)。驻地参考各省行政区划表的 Seat 字段（如[广东](https://en.wikipedia.org/wiki/Guangdong#Administrative_divisions)）和各地政府公开资料。校址参考学校官网、招生章程和[高校校区索引](https://github.com/ProfessorZhi/china-university-atlas)，各条映射附有参考链接。校址和驻地发生变化时需手动更新。
+
+仅更新底图时需要重新生成资源。从[固定版本](https://github.com/ruiduobao/shengshixian.com/tree/980f6aee478a9f9d0cb6b24f39bf9efc2aa8f62d) 的 `CTAmap(2013年-2023年)行政区划矢量/2023年/2023年县级/` 下载同名的 `.shp`、`.dbf`、`.shx` 文件，将它们放在 `map-build/` 下，分别命名为 `counties.shp`、`counties.dbf` 和 `counties.shx`。确保下载的是完整的 Git LFS 文件。以下命令在仓库根目录运行。
 
 ```sh
-python -m pip install "shapely>=2.1" numpy
+python -m pip install "shapely>=2.1" numpy pyshp
 npm install --prefix ./map-build --ignore-scripts cn-atlas@0.1.2 china-division@2.7.0
-python tools/build_map.py map-build/node_modules/cn-atlas/prefectures.json map-build/node_modules/china-division/dist/areas.json
-node --test
+python tools/build_map.py map-build/node_modules/cn-atlas/prefectures.json map-build/node_modules/china-division/dist/areas.json map-build/counties.shp
+node --test "tests/*.test.js"
 ```
 
-`map-build/` 只用于临时存放原始数据，无需提交。调整切换倍率可修改 `app.js` 中的 `CONFIG.CITY_ZOOM`，补充校名和地名简称可编辑 `city-matcher.js`。
+`map-build/` 只用于临时存放原始数据，无需提交。切换倍率和群数门槛由 `app.js` 中的 `CITY_ZOOM`、`DISTRICT_ZOOM` 和 `DISTRICT_GROUP_THRESHOLD` 控制。
 
 构建时会预先计算各区域的外接矩形。市级地图只绘制视口及周边的区域，拖动和缩放时复用已绘制的画面。支持 Web Worker 和 OffscreenCanvas 的浏览器会在后台绘制市界和标注，直接打开本地文件或后台绘制不可用时则在主线程绘制。
 

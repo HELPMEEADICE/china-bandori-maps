@@ -1,7 +1,34 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { intersects, layoutCityMarkers, hitCityMarker } = require('../city-renderer.js');
-const { provinces, cities } = require('../map-data.js');
+const { intersects, layoutCityMarkers, hitCityMarker, districtsVisible } = require('../city-renderer.js');
+const { provinces, cities, districts } = require('../map-data.js');
+
+test('区县分包、区划名称、外接范围和标注一一对应', () => {
+  const ids = new Set([...provinces, ...cities].map(r => r.id));
+  assert.equal(Object.keys(districts.cq).length, 38);
+  for (const [parent, directory] of Object.entries(districts)) {
+    assert.ok(ids.has(parent));
+    const file = require(`../districts/${parent}.json`);
+    assert.deepEqual(Object.fromEntries(file.map(d => [d.id, d.name])), directory);
+    for (const d of file) {
+      assert.ok(!ids.has(d.id), d.id);
+      ids.add(d.id);
+      assert.match(d.d, /^M[\d., MZ]+Z$/);
+      assert.ok(intersects(d, d.x, d.y, d.x, d.y), d.name);
+    }
+  }
+});
+
+test('重庆在市级就分区，其他城市的区县仅在更高倍率显示和响应点击', () => {
+  const cq = { parentId: 'cq', name: '渝中区', id: '500103', count: 3, x: 10, y: 10 };
+  const gz = { parentId: '440100', name: '越秀区', id: '440104', count: 1, x: 30, y: 10 };
+  const layout = level => layoutCityMarkers([cq, gz], { k: 4, x: 0, y: 0 }, 0, 150, 150, level);
+  assert.equal(districtsVisible('cq', 0), false);
+  assert.equal(hitCityMarker(layout(1), 40, 40).id, cq.id);
+  assert.equal(hitCityMarker(layout(1), 120, 40), undefined);
+  assert.equal(hitCityMarker(layout(2), 120, 40).id, gz.id);
+  assert.equal(hitCityMarker(layout(2), 40, 40).id, cq.id);
+});
 
 test('预计算范围包含所有省市边界点，可排除视口外的区域', () => {
   for (const region of [...provinces, ...cities]) {
