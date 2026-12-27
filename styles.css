@@ -187,11 +187,23 @@ body {
 
 #mapSvg {
   display: block;
+  transform-origin: 0 0;
   width: 100%;
   height: 100%;
   overflow: visible;
   -webkit-tap-highlight-color: transparent;
+}
+
+#mapViewport.interacting #mapSvg {
   will-change: transform;
+}
+
+#mapViewport.interacting :is(.province, .count-badge circle) {
+  transition: none;
+}
+
+#mapViewport.interacting ~ #tooltip {
+  visibility: hidden;
 }
 
 #mapSvg * {

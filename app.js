@@ -700,6 +700,41 @@ const MapUtils = {
   }
 };
 
+function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight) {
+  const node = viewport.node();
+  let frame = 0;
+
+  function paint() {
+    frame = 0;
+    const transform = d3.zoomTransform(node);
+    const { x, y, k } = transform;
+    svgEl.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    const bubble = State.activeBubbleState;
+    if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);
+  }
+
+  const zoom = d3.zoom()
+    .extent([[0, 0], [width, visibleHeight]])
+    .scaleExtent([fitScale, fitScale * 12])
+    .on('start', ({ sourceEvent }) => {
+      if (sourceEvent) viewport.classed('interacting', true);
+    })
+    .on('zoom', () => {
+      // 同一帧内只读取最后一次手势位置，地图和气泡一起更新。
+      if (!frame) frame = requestAnimationFrame(paint);
+    })
+    .on('end', () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        paint();
+      }
+      viewport.classed('interacting', false);
+    });
+
+  viewport.call(zoom).on('dblclick.zoom', null);
+  return zoom;
+}
+
 function renderChinaMap() {
   const mapEl = document.getElementById('map');
   const svgEl = document.getElementById('mapSvg');
@@ -780,24 +815,10 @@ function renderChinaMap() {
     g.selectAll('.province').classed('selected', d => Utils.normalizeProvinceName(d.name) === State.selectedProvinceKey);
   }
 
-  // 固定手势坐标系，平移整个 SVG，只有比例变化时才更新矢量图形。
-  let renderedScale;
-  const zoom = d3.zoom().scaleExtent([fitScale, fitScale * 12])
-    .on('zoom', ({ transform }) => {
-      const { x, y, k } = transform;
-      svgEl.style.transform = `translate(${x}px, ${y}px)`;
-      if (k !== renderedScale) {
-        g.attr('transform', `scale(${k})`);
-        renderedScale = k;
-      }
-      const bubble = State.activeBubbleState;
-      if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);
-    });
-
-  viewport.call(zoom).on('dblclick.zoom', null);
+  const zoom = bindMapZoom(viewport, svgEl, fitScale, w, visibleHeight);
   viewport.call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale));
 
-  State.mapViewState = { viewport, g, zoom, width: w, height: h, minScale: fitScale, maxScale: fitScale * 12, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
+  State.mapViewState = { viewport, g, zoom, baseScale: fitScale, baseTranslate: [offsetX, offsetY] };
 }
 
 // ==========================================
@@ -924,17 +945,8 @@ function bindAllStaticEvents() {
   // 3. 地图控制与重置视图
   const stepScale = (factor) => {
     if (!State.mapViewState) return;
-    const { viewport, zoom, minScale, maxScale, width, height } = State.mapViewState;
-    const currentTransform = d3.zoomTransform(viewport.node());
-    const nextScale = Math.max(minScale, Math.min(maxScale, currentTransform.k * factor));
-    const center = [width / 2, height / 2];
-    const nextTransform = d3.zoomIdentity
-      .translate(currentTransform.x, currentTransform.y)
-      .scale(currentTransform.k)
-      .translate(center[0], center[1])
-      .scale(nextScale / currentTransform.k)
-      .translate(-center[0], -center[1]);
-    viewport.call(zoom.transform, nextTransform);
+    const { viewport, zoom } = State.mapViewState;
+    viewport.call(zoom.scaleBy, factor);
   };
 
   document.getElementById('zoomInBtn')?.addEventListener('click', () => stepScale(1.2));
