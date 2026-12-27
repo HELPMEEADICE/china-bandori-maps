@@ -40,6 +40,7 @@
 
 - 省级视图保留全部群。市级视图覆盖 333 个地级行政区和 32 个省、自治区直辖的县级行政区。直辖市、港澳台仍按原区域显示。
 - 群聊去重、合并后，在 `province` 所属省内匹配。优先读取 `city` / `city_name` 和六位行政区划代码 `adcode` / `city_adcode`，否则从 `name`、`raw_text` 中识别地名、区县和部分校名。全局搜索和省级列表也支持按匹配到的城市名检索。
+- 群名只有 `★` 或编号星标（如 `★①`、`★②`）的地区群，未注明具体城市时计入本省省会或自治区首府。普通群名中的装饰星号不影响归属。
 - 只有省名、出现多座城市或无法确定归属时，群聊仍可在省级和全局列表找到。海外和非地区群不参与匹配。校群可能有多个校区，维护数据时可显式填写城市，例如 `{"province":"广东","city":"珠海市","name":"中山大学珠海校区","type":"school"}`。
 
 ## ⭐ Star History
@@ -188,7 +189,7 @@ flowchart TD
 | 页面区域 | 可见元素 | 主要职责 |
 |---|---|---|
 | 顶部 SEO 区 | 标题、描述 | 搜索引擎与语义信息 |
-| 地图主区域 | SVG 地图、徽标气泡 | 展示群聊地域分布 |
+| 地图主区域 | SVG、Canvas 地图与徽标气泡 | 展示群聊地域分布 |
 | 简介卡片 | Logo、简介、主题切换 | 项目说明与入口导航 |
 | 详情卡片 | 省份信息、搜索、筛选、排序、列表 | 查看详细群信息 |
 | 控件卡片 | 放大 / 缩小 / 重置 | 地图交互控制 |
@@ -241,7 +242,7 @@ flowchart TD
 | 页面结构 | `index.html` | 承载地图页面、元信息、卡片布局 |
 | 页面样式 | `styles.css` | 主题、动画、响应式、MD3 风格 |
 | 交互逻辑 | `app.js` | 数据处理、状态管理、事件绑定、渲染 |
-| 地图依赖 | `map-data.js`、`city-matcher.js` | 省市边界、地名和城市归属匹配 |
+| 地图依赖 | `map-data.js`、`city-matcher.js`、`city-renderer.js` | 省市边界、地名、城市归属匹配与市级地图绘制 |
 | 数据文件 | `bandori.json` | 接口不可用时的离线兜底 |
 | 第三方库 | D3.js | SVG 地图与可视化交互 |
 
@@ -253,6 +254,7 @@ graph TD
     CSS[styles.css] --> UI
     JS[app.js] --> STATE[状态管理 / 交互逻辑]
     MAP[map-data.js] --> SVG[地图绘制]
+    MAP --> RENDER[city-renderer.js] --> SVG
     MAP --> MATCH[city-matcher.js] --> JS
     D3[D3.js] --> SVG
     DATA[bandori.json / API] --> JS
@@ -271,6 +273,7 @@ graph TD
 ├─ app.js                  # 交互逻辑与状态管理
 ├─ map-data.js             # 省市路径、标注位置与区县名称
 ├─ city-matcher.js         # 自动匹配城市
+├─ city-renderer.js        # 绘制可见市界、群数和地名
 ├─ tools/build_map.py      # 重新生成地图数据
 ├─ tests/                  # 用 node --test 运行测试
 ├─ bandori.json            # 本地兜底数据
@@ -342,6 +345,8 @@ node --test
 ```
 
 `map-build/` 只用于临时存放原始数据，无需提交。调整切换倍率可修改 `app.js` 中的 `CONFIG.CITY_ZOOM`，补充校名和地名简称可编辑 `city-matcher.js`。
+
+构建时会预先计算各区域的外接矩形。市级地图只绘制视口及周边的区域，拖动和缩放时复用已绘制的画面。支持 Web Worker 和 OffscreenCanvas 的浏览器会在后台绘制市界和标注，直接打开本地文件或后台绘制不可用时则在主线程绘制。
 
 ### 数据策略示意
 

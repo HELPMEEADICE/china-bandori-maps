@@ -57,7 +57,9 @@ def region(code, name, geometry):
                 continue
             points = " ".join(f"{a:g},{b:g}" for a, b in coords)
             paths.append("M" + points + "Z")
-    return dict(id=code, name=name, x=round(x, 2), y=round(y, 2), d="".join(paths))
+    # 浏览器据此排除视口外的区域，无需为所有路径创建 SVG 节点再调用 getBBox。
+    bounds = [round(value, 1) for value in geometry.bounds]
+    return dict(id=code, name=name, x=round(x, 2), y=round(y, 2), bounds=bounds, d="".join(paths))
 
 
 def district_names(source):

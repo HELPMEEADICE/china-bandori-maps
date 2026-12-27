@@ -381,7 +381,7 @@ function renderGroupList(rows) {
           </div>
         <div class="group-info-row">
           <p class="${infoClass}" ${infoAttrs}>${info}</p>
-          <md-filled-tonal-button class="copy-btn" ${buttonAttrs}>${actionText}</md-filled-tonal-button>
+          <button type="button" class="copy-btn" ${buttonAttrs}>${actionText}</button>
         </div>
         <p class="group-meta">${location}${verifyMeta}</p>
       </article>
@@ -563,14 +563,17 @@ function animateSelectedCardUpdate(updateFn) {
   const myToken = State.selectedCardAnimToken;
 
   const startHeight = card.getBoundingClientRect().height;
-  card.style.height = `${startHeight}px`;
-  card.classList.add('switching');
-
   updateFn();
 
-  card.style.height = 'auto';
+  card.style.height = '';
   const targetHeight = card.getBoundingClientRect().height;
-  
+  // 长列表通常已达到面板高度上限，筛选、排序时无需反复淡出列表。
+  if (Math.abs(targetHeight - startHeight) < 1) {
+    card.classList.remove('switching');
+    return;
+  }
+
+  card.classList.add('switching');
   card.style.height = `${startHeight}px`;
   void card.offsetHeight; // 强制回流
 
@@ -579,7 +582,10 @@ function animateSelectedCardUpdate(updateFn) {
     card.style.height = `${targetHeight}px`;
   });
 
-  const clear = () => {
+  const clear = (event) => {
+    if (event && (event.target !== card || event.propertyName !== 'height')) return;
+    clearTimeout(fallbackTimer);
+    card.removeEventListener('transitionend', clear);
     if (myToken !== State.selectedCardAnimToken) return;
     if (Utils.isMobileViewport()) {
       applyMobileModeLayout();
@@ -587,10 +593,9 @@ function animateSelectedCardUpdate(updateFn) {
       card.style.height = '';
     }
     card.classList.remove('switching');
-    card.removeEventListener('transitionend', clear);
   };
   card.addEventListener('transitionend', clear);
-  setTimeout(clear, 560);
+  const fallbackTimer = setTimeout(clear, 560);
 }
 
 function hideMapBubble() {
@@ -684,89 +689,206 @@ function showMapBubble(region, anchorX, anchorY) {
 // ==========================================
 // 5. 地图渲染与计算 (Map Rendering)
 // ==========================================
-function drawRegions(layer, regions, className) {
-  const tooltip = d3.select('#tooltip');
-  return layer.selectAll('path').data(regions).join('path')
-    .attr('class', className)
-    .attr('id', d => className === 'city' ? `city-${d.id}` : d.id)
+function showRegionTooltip(event, region) {
+  const name = region.province ? `${region.province} · ${region.name}` : region.name;
+  d3.select('#tooltip').text(`${name} · ${regionRows(region).length} 个群`)
+    .style('left', `${event.clientX + 12}px`).style('top', `${event.clientY + 12}px`)
+    .style('opacity', 1);
+}
+
+function drawProvinces(layer) {
+  return layer.selectAll('path').data(BandoriMap.provinces).join('path')
+    .attr('class', 'province')
+    .attr('id', d => d.id)
     .attr('aria-label', d => d.name)
     .attr('d', d => d.d)
     .on('click', (event, d) => selectRegion(d))
     .on('pointerenter', (event, d) => {
-      if (event.pointerType === 'touch') return;
-      const name = d.province ? `${d.province} · ${d.name}` : d.name;
-      tooltip.text(`${name} · ${regionRows(d).length} 个群`)
-        .style('left', `${event.clientX + 12}px`).style('top', `${event.clientY + 12}px`)
-        .style('opacity', 1);
+      if (event.pointerType !== 'touch') showRegionTooltip(event, d);
     })
-    .on('pointerleave', () => tooltip.style('opacity', 0));
+    .on('pointerleave', () => d3.select('#tooltip').style('opacity', 0));
+}
+
+function clickBadge(event, region, x, y) {
+  event.stopPropagation();
+  if (State.invertCtrlBubble ? event.ctrlKey : !event.ctrlKey) showMapBubble(region, x, y);
+  else selectRegion(region);
 }
 
 function drawBadge(layer, region, x = region.x, y = region.y) {
   const count = regionRows(region).length;
   const badge = layer.append('g').attr('class', 'count-badge')
     .attr('aria-label', `${region.name} · ${count} 个群`)
-    .on('click', event => {
-      event.stopPropagation();
-      if (State.invertCtrlBubble ? event.ctrlKey : !event.ctrlKey) showMapBubble(region, x, y);
-      else selectRegion(region);
-    });
+    .on('click', event => clickBadge(event, region, x, y));
   badge.append('circle').attr('r', count > 99 ? 13 : 11);
   badge.append('text').attr('text-anchor', 'middle').attr('dy', '0.35em').text(count > 99 ? '99+' : count);
   return badge;
 }
 
-// 市界和标注仅在首次进入市级视图时创建。直辖市、港澳台继续使用原有区域和分组。
-function createCityLayer(g) {
-  const regions = [...BandoriMap.cities, ...BandoriMap.provinces.filter(p => !subdivided.has(p.name))];
-  const paths = drawRegions(g.insert('g', ':first-child').attr('class', 'city-layer'), regions, 'city')
-    .classed('has-groups', d => regionRows(d).length > 0);
-  const labels = g.append('g').attr('class', 'city-labels');
-  // 港澳的标注稍移向海面，避免盖住深圳和珠海。
-  const badgeOffsets = { hk: [6, 4], mc: [2, 6] };
-  const markers = regions.map(region => {
-    const [dx, dy] = badgeOffsets[region.id] || [0, 0];
-    const x = region.x + dx, y = region.y + dy;
-    const count = regionRows(region).length;
-    const name = region.province ? CityMatcher.shortName(region.name) : region.name;
-    const marker = labels.append('g').attr('transform', `translate(${x},${y})`);
-    if (dx || dy) marker.append('line').attr('x2', -dx).attr('y2', -dy);
-    const inner = marker.append('g').attr('class', 'city-marker');
-    const text = inner.append('text').attr('class', 'city-name').text(name)
-      .on('click', () => selectRegion(region));
-    if (count) drawBadge(inner, region, x, y);
-    return { x, y, count, width: name.length * 12 + 4, marker, text };
-  }).sort((a, b) => b.count - a.count);
+// 画布随父层平移、缩放。视口留出余量，在画面移到缓存边缘前请求下一帧。
+function createCityLayer(svgEl, viewport, width, height) {
+  const layer = svgEl.parentElement;
+  const canvas = document.createElement('canvas');
+  const pad = Math.min(256, Math.ceil(Math.max(width, height) * 0.18));
+  const w = width + 2 * pad, h = height + 2 * pad;
+  const density = Math.min(window.devicePixelRatio, 2, 2880 / Math.max(w, h));
+  canvas.width = Math.ceil(w * density);
+  canvas.height = Math.ceil(h * density);
+  canvas.className = 'city-layer';
+  canvas.setAttribute('aria-label', '市级地图，点击城市查看群聊，点击数字预览群聊');
+  svgEl.before(canvas);
 
-  // 先给群数留位置，再尝试在徽标下方或上方排字。只和倍率有关，平移时不重算。
-  let lastScale;
-  function layout(k, settled) {
-    if (k === lastScale || (!settled && lastScale && Math.abs(k / lastScale - 1) < 0.2)) return;
-    lastScale = k;
-    g.style('--city-stroke', `${1.25 / k}px`);
-    const scale = Math.min(1, Math.max(0.85, k / 3));
-    labels.style('--label-scale', scale / k);
-    const spacing = k / scale;
-    const occupied = [];
-    function reserve(x, y, width, height) {
-      const left = x - width / 2, right = x + width / 2;
-      const top = y - height / 2, bottom = y + height / 2;
-      if (occupied.some(b => left < b.right && right > b.left && top < b.bottom && bottom > b.top)) return false;
-      occupied.push({ left, right, top, bottom });
-      return true;
+  // 直接接收后台位图，避免每帧都在主线程复制像素。命中测试只需要 1×1 的上下文。
+  const offscreen = window.Worker && window.OffscreenCanvas && location.protocol !== 'file:'
+    ? new OffscreenCanvas(1, 1) : null;
+  const bitmap = offscreen?.transferToImageBitmap && offscreen.getContext('2d') && canvas.getContext('bitmaprenderer');
+  const ctx = (bitmap ? offscreen : canvas).getContext('2d');
+
+  const regions = [...BandoriMap.cities, ...BandoriMap.provinces.filter(p => !subdivided.has(p.name))];
+  const byId = new Map(regions.map(region => [region.id, region]));
+  const offsets = { hk: [6, 4], mc: [2, 6] };
+  const markers = regions.map(region => {
+    const [dx, dy] = offsets[region.id] || [0, 0];
+    const name = region.province ? CityMatcher.shortName(region.name) : region.name;
+    return { id: region.id, name, dx, dy, x: region.x + dx, y: region.y + dy, count: regionRows(region).length };
+  }).sort((a, b) => b.count - a.count);
+  const model = {
+    pad, w, h, density, markers, borders: BandoriMap.provinces,
+    regions: regions.map(region => ({ id: region.id, d: region.d, bounds: region.bounds, count: regionRows(region).length }))
+  };
+
+  let colors, cached, layout, worker, pending, queued;
+  function refresh() {
+    const style = getComputedStyle(canvas);
+    const color = key => style.getPropertyValue('--md-sys-color-' + key).trim();
+    colors = {
+      fill: style.getPropertyValue('--pink-1'), empty: style.color, selected: style.getPropertyValue('--pink-4'),
+      border: color('surface-container-lowest'), primary: color('primary'),
+      onPrimary: color('on-primary'), text: color('on-surface'), font: style.getPropertyValue('--md-ref-typeface-plain')
+    };
+  }
+
+  function covers(transform, margin) {
+    if (!cached) return false;
+    const prev = cached.transform;
+    const ratio = transform.k / prev.k;
+    const left = transform.x - (prev.x + pad) * ratio;
+    const top = transform.y - (prev.y + pad) * ratio;
+    return left <= -margin && top <= -margin && left + w * ratio >= width + margin && top + h * ratio >= height + margin;
+  }
+
+  function present(frame, markers) {
+    const { x, y, k } = frame.transform;
+    canvas.style.transform = `translate3d(${(-x - pad) / k}px, ${(-y - pad) / k}px, 0) scale(${1 / (density * k)})`;
+    cached = frame;
+    layout = markers;
+    layer.classList.toggle('city-covered', covers(d3.zoomTransform(viewport.node()), 0));
+  }
+
+  function update(transform, settled) {
+    layer.classList.toggle('city-covered', covers(transform, 0));
+    // Worker 忙时只记录最后一次请求，避免滚轮和双指缩放积压过期帧。
+    if (pending) {
+      queued = { transform, settled };
+      return;
     }
-    for (const m of markers) {
-      m.visible = !m.count || reserve(m.x * spacing, m.y * spacing, 24, 24);
-      m.marker.attr('display', m.visible ? null : 'none');
+    const selectedId = State.selectedRegion?.id;
+    if (cached && cached.colors === colors && cached.selectedId === selectedId) {
+      const ratio = transform.k / cached.transform.k;
+      if ((ratio === 1 || (!settled && ratio < 1.45)) && covers(transform, settled ? 0 : 16)) return;
     }
-    for (const m of markers) {
-      if (!m.visible) continue;
-      const offsets = m.count ? [21, -21] : [0];
-      const dy = offsets.find(offset => reserve(m.x * spacing, m.y * spacing + offset, m.width, 16));
-      m.text.attr('display', dy === undefined ? 'none' : null).attr('y', dy ?? 0);
+    const frame = { transform, colors, selectedId };
+    if (worker) {
+      pending = frame;
+      worker.postMessage(frame);
+    } else {
+      const markers = paintCityFrame(ctx, model, frame);
+      if (bitmap) bitmap.transferFromImageBitmap(offscreen.transferToImageBitmap());
+      present(frame, markers);
     }
   }
-  return { paths, layout };
+
+  function destroy() {
+    if (!worker) return;
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  }
+
+  function fallback() {
+    destroy();
+    pending = queued = null;
+    offscreen.width = canvas.width;
+    offscreen.height = canvas.height;
+    if (layer.classList.contains('city-mode')) update(d3.zoomTransform(viewport.node()), true);
+  }
+
+  refresh();
+  if (bitmap) {
+    try {
+      worker = new Worker('./city-renderer.js?v=1');
+      worker.onmessage = ({ data }) => {
+        const frame = pending, next = queued;
+        pending = queued = null;
+        // 过期的选中状态和主题不能覆盖新画面。退回省级后也不必再补绘。
+        if (frame.colors !== colors || frame.selectedId !== State.selectedRegion?.id) {
+          data.bitmap.close();
+        } else {
+          bitmap.transferFromImageBitmap(data.bitmap);
+          present(frame, data.layout);
+        }
+        if (next && layer.classList.contains('city-mode')) update(next.transform, next.settled);
+      };
+      worker.onerror = event => {
+        event.preventDefault();
+        fallback();
+      };
+      worker.postMessage({ model });
+    } catch {
+      fallback(); // 浏览器禁止 Worker 时沿用同一套同步绘制逻辑。
+    }
+  }
+
+  function hit(event) {
+    if (!cached) return;
+    const point = d3.zoomTransform(viewport.node()).invert(d3.pointer(event, viewport.node()));
+    const x = cached.transform.applyX(point[0]) + pad, y = cached.transform.applyY(point[1]) + pad;
+    const marker = hitCityMarker(layout, x, y);
+    if (marker) return { region: byId.get(marker.id), badge: marker.badge };
+    for (const region of regions) {
+      if (intersects(region, ...point, ...point) && ctx.isPointInPath(regionPath(region), ...point)) return { region };
+    }
+  }
+
+  // 悬停只改一个高亮轮廓，不重画底图。移动手势期间跳过命中测试。
+  const outline = d3.select(svgEl).append('path').attr('class', 'city-hover');
+  let hovered;
+  function clearHover() {
+    if (!hovered) return;
+    hovered = null;
+    outline.attr('d', null);
+    canvas.style.cursor = '';
+    d3.select('#tooltip').style('opacity', 0);
+  }
+  canvas.onpointerleave = clearHover;
+  canvas.onpointermove = event => {
+    if (event.pointerType === 'touch' || viewport.classed('interacting')) return;
+    const region = hit(event)?.region;
+    if (region === hovered) return;
+    clearHover();
+    if (!region) return;
+    hovered = region;
+    canvas.style.cursor = 'pointer';
+    outline.attr('d', region.d);
+    showRegionTooltip(event, region);
+  };
+  canvas.onclick = event => {
+    const target = hit(event);
+    if (target?.badge) clickBadge(event, target.region, target.badge.x, target.badge.y);
+    else if (target) selectRegion(target.region);
+  };
+
+  return { update, refresh, clearHover, destroy };
 }
 
 // 省界只绘制一次作为底图，放大时只补绘可见范围。SVG 继续负责命中测试、选中和徽标。
@@ -779,7 +901,7 @@ function createProvinceCache(svgEl, fitScale, width, height) {
   const detail = document.createElement('canvas');
   const context = canvas => canvas.getContext('2d', { willReadFrequently: true });
   if (!context(base) || !context(detail)) return null;
-  const paths = Array.from(svgEl.querySelectorAll('.province'), el => new Path2D(el.getAttribute('d')));
+  base.className = detail.className = 'province-cache';
   const { BASE_WIDTH: w, BASE_HEIGHT: h } = CONFIG;
   // 预留短距离平移的余量，同时限制高清画布的内存占用。
   const pad = 128;
@@ -798,7 +920,9 @@ function createProvinceCache(svgEl, fitScale, width, height) {
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 1.1;
-    for (const path of paths) {
+    for (const province of BandoriMap.provinces) {
+      if (!intersects(province, x, y, x + cols / scale, y + rows / scale)) continue;
+      const path = regionPath(province);
       ctx.fill(path);
       ctx.stroke(path);
     }
@@ -864,7 +988,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache, upd
     const { x, y, k } = transform;
     // 外层按屏幕像素平移，内层仅在倍率变化时更新。
     panLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-    if (!updateLevel(k, false)) cache?.preview(transform);
+    if (!updateLevel(transform, false)) cache?.preview(transform);
     if (k !== lastScale) {
       scaleLayer.style.transform = `translateZ(0) scale(${k})`;
       lastScale = k;
@@ -893,7 +1017,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, visibleHeight, cache, upd
         paint();
       }
       node.classList.remove('interacting', 'scaling');
-      if (!updateLevel(transform.k, true)) cache?.update(transform);
+      if (!updateLevel(transform, true)) cache?.update(transform);
     });
 
   viewport.call(zoom).on('dblclick.zoom', null);
@@ -907,6 +1031,7 @@ function renderChinaMap() {
 
   const w = mapEl.clientWidth || window.innerWidth;
   const h = mapEl.clientHeight || window.innerHeight;
+  State.mapViewState?.destroy();
   svgEl.innerHTML = '';
 
   const card = document.getElementById('selectedCard');
@@ -924,7 +1049,7 @@ function renderChinaMap() {
   inset.append('rect').attr('x', 850).attr('y', 540).attr('width', 96).attr('height', 150).attr('rx', 6);
   inset.append('text').attr('x', 898).attr('y', 682).text('南海诸岛');
 
-  const provincePaths = drawRegions(g.append('g'), BandoriMap.provinces, 'province');
+  const provincePaths = drawProvinces(g.append('g'));
   const badgeLayer = g.append('g').attr('class', 'count-layer');
   const offsets = { sh: [16, -10], hk: [20, -8], mc: [-14, 12] };
   for (const province of BandoriMap.provinces) {
@@ -937,37 +1062,50 @@ function renderChinaMap() {
   const cache = createProvinceCache(svgEl, fitScale, w, h);
   let cityLayer;
   let cityMode = false;
+  let lastSelection = State.selectedRegion;
+  let hintCityMode = false;
   const scaleLayer = svgEl.parentElement;
-  scaleLayer.classList.remove('city-mode');
+  scaleLayer.classList.remove('city-mode', 'city-covered');
+  provincePaths.classed('selected', d => d === lastSelection);
 
   function highlight() {
+    if (lastSelection === State.selectedRegion) return;
+    lastSelection = State.selectedRegion;
     provincePaths.classed('selected', d => d === State.selectedRegion);
-    cityLayer?.paths.classed('selected', d => d === State.selectedRegion);
+    if (cityMode) cityLayer.update(d3.zoomTransform(viewport.node()), true);
   }
 
-  function updateLevel(k, settled) {
-    const showCities = k >= fitScale * CONFIG.CITY_ZOOM;
+  function updateLevel(transform, settled) {
+    const showCities = !!cache && transform.k >= fitScale * CONFIG.CITY_ZOOM;
+    // 靠近阈值时启动后台线程，首屏无需创建市级画布。
+    if (cache && !cityLayer && transform.k >= fitScale * (CONFIG.CITY_ZOOM - 1)) {
+      cityLayer = createCityLayer(svgEl, viewport, w, h);
+    }
     if (showCities !== cityMode) {
       cityMode = showCities;
       hideMapBubble();
       d3.select('#tooltip').style('opacity', 0);
-      if (cityMode) {
-        cityLayer ??= createCityLayer(g);
-        highlight();
-      } else if (State.selectedRegion?.province) {
+      if (!cityMode && State.selectedRegion?.province) {
         selectRegion(provinces.get(State.selectedRegion.province));
       }
       scaleLayer.classList.toggle('city-mode', cityMode);
+    }
+    if (settled && hintCityMode !== cityMode) {
+      hintCityMode = cityMode;
       updateMapHint();
     }
-    if (cityMode) cityLayer.layout(k, settled);
+    if (cityMode) cityLayer.update(transform, settled);
     return cityMode;
   }
 
   const zoom = bindMapZoom(viewport, svgEl, fitScale, w, visibleHeight, cache, updateLevel);
+  zoom.on('start.hover', () => cityLayer?.clearHover());
   const refreshColors = () => {
     cache?.refresh();
-    if (!cityMode) cache?.update(d3.zoomTransform(viewport.node()));
+    cityLayer?.refresh();
+    const transform = d3.zoomTransform(viewport.node());
+    if (cityMode) cityLayer.update(transform, true);
+    else cache?.update(transform);
   };
   const previous = State.mapViewState;
   let transform = d3.zoomIdentity.translate(offsetX, offsetY).scale(fitScale);
@@ -982,11 +1120,11 @@ function renderChinaMap() {
     }
   }
   State.mapViewState = {
-    viewport, zoom, highlight, refreshColors, width: w, height: h, center: [w / 2, visibleHeight / 2],
+    viewport, zoom, highlight, refreshColors, destroy: () => cityLayer?.destroy(),
+    width: w, height: h, center: [w / 2, visibleHeight / 2],
     baseScale: fitScale, baseTranslate: [offsetX, offsetY]
   };
   viewport.call(zoom.transform, transform);
-  highlight();
 }
 
 // ==========================================

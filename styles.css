@@ -222,7 +222,7 @@ body {
   will-change: transform;
 }
 
-#mapViewport.interacting :is(.province, .city, .count-badge circle) {
+#mapViewport.interacting :is(.province, .count-badge circle) {
   transition: none;
 }
 
@@ -265,66 +265,34 @@ body {
   stroke: var(--md-sys-color-outline-variant);
 }
 
-#mapScale:not(.city-mode) :is(.city-layer, .city-labels),
-#mapScale.city-mode :is(canvas, .count-layer) {
-  display: none;
+/* 保留省级布局，切换层级时无需销毁和重建 SVG。 */
+#mapScale.city-mode.city-covered .province-cache,
+#mapScale.city-mode #mapSvg > g,
+#mapScale:not(.city-mode) .city-layer {
+  visibility: hidden;
 }
 
-/* 市级视图复用省份路径绘制外框，不拦截对下层城市的点击。 */
-#mapScale.city-mode .province {
-  fill: none !important;
-  stroke: var(--md-sys-color-surface-container-lowest);
-  stroke-width: calc(2.3 * var(--city-stroke));
+#mapScale.city-mode:not(.city-covered) .province-cache:first-child {
+  opacity: 1 !important;
+}
+
+#mapScale.city-mode #mapSvg {
   pointer-events: none;
-  transition: none;
 }
 
-#mapScale.city-mode .province.selected {
-  stroke: var(--md-sys-color-primary);
+#mapScale.city-mode .map-inset {
+  visibility: visible;
 }
 
-.city {
-  fill: color-mix(in srgb, var(--pink-1) 48%, var(--md-sys-color-surface-container-lowest));
-  stroke: var(--md-sys-color-surface-container-lowest);
-  stroke-width: var(--city-stroke);
-  cursor: pointer;
-  transition: fill 160ms ease;
+#mapScale canvas.city-layer {
+  color: color-mix(in srgb, var(--pink-1) 48%, var(--md-sys-color-surface-container-lowest));
+  pointer-events: auto;
 }
 
-.city.has-groups {
-  fill: var(--pink-1);
-}
-
-.city:hover {
-  fill: var(--pink-2);
-}
-
-.city.selected {
-  fill: var(--pink-4);
-}
-
-.city-marker {
-  transform: scale(var(--label-scale));
-}
-
-.city-labels line {
+.city-hover {
   pointer-events: none;
-  stroke: var(--md-sys-color-primary);
-  stroke-width: var(--city-stroke);
-}
-
-.city-name {
-  font-size: 12px;
-  font-weight: 600;
-  text-anchor: middle;
-  dominant-baseline: central;
-  paint-order: stroke;
-  stroke: var(--md-sys-color-surface-container-lowest);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-  fill: var(--md-sys-color-on-surface);
-  cursor: pointer;
-  user-select: none;
+  fill: var(--pink-3);
+  fill-opacity: 0.25;
 }
 
 /* ================== 全局 UI 组件 ================== */
@@ -814,6 +782,9 @@ body {
 }
 
 .group-item {
+  /* 保留完整搜索结果，视口外的卡片暂缓布局和绘制。 */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 83px;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-low);
   border-radius: 16px;
@@ -898,10 +869,39 @@ body {
 
 .copy-btn {
   flex-shrink: 0;
-  --md-filled-tonal-button-container-height: 32px;
-  --md-filled-tonal-button-leading-space: 12px;
-  --md-filled-tonal-button-trailing-space: 12px;
-  --md-filled-tonal-button-label-text-size: 12px;
+  position: relative;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: 500 12px/20px var(--md-ref-typeface-plain);
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.copy-btn::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+
+.copy-btn:enabled:hover {
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container), currentColor 8%);
+}
+
+.copy-btn:enabled:active {
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container), currentColor 14%);
+}
+
+.copy-btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.copy-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 
 /* ================== 控制面板 ================== */
