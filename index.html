@@ -21,8 +21,8 @@
     <link rel="preconnect" href="https://mapapi.enldm.cyou" crossorigin />
     
     <script defer src="./vendor/map-ui.min.js?v=1" fetchpriority="high"></script>
-    <link rel="preload" href="./map-data.js?v=3" as="script" fetchpriority="high" />
-    <link rel="preload" href="./app.js?v=city-zoom-5" as="script" fetchpriority="high" />
+    <link rel="preload" href="./provinces-data.js?v=1" as="script" fetchpriority="high" />
+    <link rel="preload" href="./app.js?v=perf-1" as="script" fetchpriority="high" />
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
     <link rel="dns-prefetch" href="https://count.getloli.com" />
     <link rel="dns-prefetch" href="https://static.cloudflareinsights.com" />
@@ -281,7 +281,7 @@
           <md-icon-button id="feedbackModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content">
-          <img src="./qrcode.webp" alt="反馈群二维码" class="feedback-modal-image" loading="lazy" />
+          <img id="feedbackQrImg" data-src="./qrcode.webp" alt="反馈群二维码" class="feedback-modal-image" loading="lazy" />
         </div>
         <div slot="actions">
           <md-filled-button
@@ -343,12 +343,9 @@
       <a href="https://icp.gov.moe/?keyword=20260423" target="_blank" rel="noopener noreferrer">萌ICP备20260423号</a>
     </footer>
 
-    <script defer src="./map-data.js?v=3"></script>
-    <script defer src="./locations.js?v=1"></script>
-    <script defer src="./city-matcher.js?v=3"></script>
-    <script defer src="./city-renderer.js?v=3"></script>
-    <script defer src="./app.js?v=city-zoom-5"></script>
-    <script defer src="./calendar.js?v=2"></script>
+    <script defer src="./provinces-data.js?v=1"></script>
+    <script defer src="./app.js?v=perf-1"></script>
+    <script defer src="./calendar.js?v=3"></script>
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "78b2b1119eac4ef7b65a6197c9436394"}'></script>
   </body>
 </html>

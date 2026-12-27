@@ -1,6 +1,8 @@
 (() => {
   const state = {
     events: [],
+    eventsLoaded: false,
+    eventsPromise: null,
     currentDate: new Date(),
     selectedDateKey: '',
     modalAnimToken: 0,
@@ -27,22 +29,38 @@
   }
 
   async function loadEvents() {
-    try {
-      const json = await readProjectJson('./bandori_events.json');
-      if (Array.isArray(json?.events)) {
-        state.events = json.events
-          .map((item) => ({
-            ...item,
-            parsedDate: parseEventDate(item.date),
-          }))
-          .filter((item) => item.parsedDate instanceof Date && !Number.isNaN(item.parsedDate.getTime()));
+    if (state.eventsLoaded) return;
+    if (state.eventsPromise) return state.eventsPromise;
+    state.eventsPromise = (async () => {
+      try {
+        const json = await readProjectJson('./bandori_events.json');
+        if (Array.isArray(json?.events)) {
+          state.events = json.events
+            .map((item) => ({
+              ...item,
+              parsedDate: parseEventDate(item.date),
+            }))
+            .filter((item) => item.parsedDate instanceof Date && !Number.isNaN(item.parsedDate.getTime()));
+          state.eventsLoaded = true;
+        }
+      } catch (e) {
+        state.eventsPromise = null;
       }
-    } catch (e) {}
+    })();
+    return state.eventsPromise;
   }
 
-  function openCalendar() {
+  async function openCalendar() {
     if (!state.selectedDateKey) {
       state.selectedDateKey = formatDateKey(new Date(state.currentDate.getFullYear(), state.currentDate.getMonth(), 1));
+    }
+    if (!state.eventsLoaded) {
+      els.calendarEventList.innerHTML = '<div class="calendar-empty">正在加载活动数据...</div>';
+      renderCalendar();
+      els.calendarModal?.show?.();
+      await loadEvents();
+      renderCalendar();
+      return;
     }
     renderCalendar();
     els.calendarModal?.show?.();
@@ -224,7 +242,6 @@
     els.eventPosterImage = $('eventPosterImage');
     els.eventPosterText = $('eventPosterText');
 
-    await loadEvents();
     bindEvents();
   }
 

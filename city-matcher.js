@@ -1,5 +1,7 @@
 (function (global) {
-  const locations = typeof module !== 'undefined' ? require('./locations.js') : BandoriLocations;
+  function getLocations() {
+    return typeof module !== 'undefined' ? require('./locations.js') : globalThis.BandoriLocations;
+  }
   // 仅列出地图已细分的省、自治区，名称与对应城市的行政区全名一致。
   const capitals = {
     河北: '石家庄市', 山西: '太原市', 内蒙古: '呼和浩特市', 辽宁: '沈阳市',
@@ -45,6 +47,7 @@
   }
 
   function create(cities) {
+    const locations = getLocations();
     const byProvince = new Map();
     for (const city of cities) {
       const { province, name } = city;
@@ -106,6 +109,7 @@
   }
 
   function createDistrictMatcher(districts) {
+    const locations = getLocations();
     const byCity = new Map();
     for (const district of districts) {
       const { parentId, id, name } = district;
