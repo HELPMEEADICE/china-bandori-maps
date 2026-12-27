@@ -1,0 +1,16 @@
+{
+  "name": "bandori-map-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --format=iife --target=es2020 --supported:template-literal=false --minify --outfile=../../vendor/map-ui.min.js"
+  },
+  "dependencies": {
+    "@material/web": "2.5.0",
+    "d3-selection": "3.0.1",
+    "d3-zoom": "3.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

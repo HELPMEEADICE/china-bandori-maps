@@ -159,6 +159,15 @@ function paintCityFrame(ctx, model, frame) {
 if (typeof module !== 'undefined') {
   module.exports = { intersects, layoutCityMarkers, hitCityMarker, districtsVisible };
 } else if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  // OffscreenCanvas 无法继承页面的 @font-face。先用系统字体绘制，字体就绪后再刷新。
+  if (self.fonts && typeof FontFace !== 'undefined') {
+    const font = new FontFace('Noto Sans SC', 'url("./vendor/noto-sans-sc.woff2")', { weight: '100 900' });
+    font.load().then(loaded => {
+      self.fonts.add(loaded);
+      self.postMessage({ fontReady: true });
+    }).catch(() => { /* 字体不可用时继续使用系统字体。 */ });
+  }
+
   let model, ctx;
   self.onmessage = ({ data }) => {
     if (data.districts) {

@@ -1,3 +1,17 @@
+@font-face {
+  font-family: "Roboto";
+  src: url("./vendor/roboto-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("./vendor/noto-sans-sc.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   /* Material Design 3 System Color Tokens (Light - BanG Dream! Rose) */
   --md-sys-color-primary: #b32166;
@@ -28,8 +42,9 @@
   --md-sys-color-shadow: #000000;
 
   /* Typography */
-  --md-ref-typeface-brand: "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
-  --md-ref-typeface-plain: "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --map-font: "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --md-ref-typeface-plain: "Roboto", var(--map-font);
+  --md-ref-typeface-brand: var(--md-ref-typeface-plain);
 
   /* Map Palette */
   --pink-1: #ffb3d1;
@@ -134,6 +149,14 @@ body {
   transition: background 220ms ease, color 220ms ease;
 }
 
+.ui-icon {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
 .seo-header {
   position: absolute;
   width: 1px;
@@ -176,6 +199,10 @@ body {
   width: 100vw;
   height: 100vh;
   height: 100dvh;
+}
+
+#mapViewport, #tooltip, .map-bubble {
+  font-family: var(--map-font);
 }
 
 #mapViewport {
@@ -551,7 +578,6 @@ body {
 
 .intro-expand-icon {
   font-size: 18px;
-  --md-icon-size: 18px;
   line-height: 1;
   transition: transform 220ms var(--ease-spring);
 }
@@ -590,21 +616,6 @@ body {
 .github-link,
 .feedback-link {
   width: 100%;
-}
-
-.github-link img {
-  width: 18px;
-  height: 18px;
-}
-
-:root[data-theme='dark'] .github-link img {
-  filter: invert(1) brightness(1.1);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .github-link img {
-    filter: invert(1) brightness(1.1);
-  }
 }
 
 /* ================== 列表侧边栏 (Selected Card) ================== */
@@ -696,8 +707,8 @@ body {
   z-index: auto;
   min-width: 0;
   width: 100%;
-  --md-filled-tonal-button-leading-space: 8px;
-  --md-filled-tonal-button-trailing-space: 8px;
+  --md-filled-tonal-button-with-leading-icon-leading-space: 8px;
+  --md-filled-tonal-button-with-leading-icon-trailing-space: 8px;
   --md-filled-tonal-button-label-text-size: 13px;
   --md-filled-tonal-button-icon-size: 16px;
 }
@@ -1418,7 +1429,10 @@ body {
 }
 
 @media (max-width: 360px) {
-  .mobile-sheet-actions md-icon { display: none; }
+  .side-toggle-btn.mobile-inside {
+    --md-filled-tonal-button-with-leading-icon-leading-space: 4px;
+    --md-filled-tonal-button-with-leading-icon-trailing-space: 4px;
+  }
   .search-row { flex-wrap: wrap; }
   .md3-search-field { flex-basis: 100%; }
 }

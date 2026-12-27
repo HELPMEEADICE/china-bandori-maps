@@ -18,48 +18,14 @@
     <meta name="theme-color" content="#f06292" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#140913" media="(prefers-color-scheme: dark)" />
     <meta name="format-detection" content="telephone=no,email=no,address=no" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preconnect" href="https://cdn.jsdmirror.com" crossorigin />
-    <link rel="preconnect" href="https://esm.run" crossorigin />
     <link rel="preconnect" href="https://mapapi.enldm.cyou" crossorigin />
     
-    <link rel="preload" href="https://cdn.jsdmirror.com/npm/d3@7.9.0/dist/d3.min.js" as="script" fetchpriority="high" />
+    <script defer src="./vendor/map-ui.min.js?v=1" fetchpriority="high"></script>
     <link rel="preload" href="./map-data.js?v=3" as="script" fetchpriority="high" />
-    <link rel="preload" href="./app.js?v=city-zoom-4" as="script" fetchpriority="high" />
-    <link rel="dns-prefetch" href="https://cdn.jsdmirror.com" />
-    <link rel="dns-prefetch" href="https://esm.run" />
+    <link rel="preload" href="./app.js?v=city-zoom-5" as="script" fetchpriority="high" />
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
     <link rel="dns-prefetch" href="https://count.getloli.com" />
     <link rel="dns-prefetch" href="https://static.cloudflareinsights.com" />
-    <link
-      rel="preload"
-      href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap"
-      as="style"
-      onload="this.onload=null;this.rel='stylesheet'"
-    />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
-    <script type="importmap">
-      {
-        "imports": {
-          "@material/web/": "https://esm.run/@material/web/"
-        }
-      }
-    </script>
-    <script type="module">
-      import '@material/web/all.js';
-      import { styles as typescaleStyles } from '@material/web/typography/md-typescale-styles.js';
-      document.adoptedStyleSheets.push(typescaleStyles.styleSheet);
-    </script>
     <link rel="canonical" href="https://mapapi.enldm.cyou/" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
@@ -79,9 +45,9 @@
       content="查看全国与海外 BanG Dream! 邦群分布，支持省份浏览、全局搜索和快速复制群号。"
     />
     <meta name="twitter:image" content="https://mapapi.enldm.cyou/BanG_Dream!_logo.svg" />
-    <link rel="preload" href="./styles.css?v=city-zoom-2" as="style" />
+    <link rel="preload" href="./styles.css?v=ui-icons-1" as="style" />
     <link rel="preload" href="./BanG_Dream!_logo.svg" as="image" fetchpriority="high" />
-    <link rel="stylesheet" href="./styles.css?v=city-zoom-2" />
+    <link rel="stylesheet" href="./styles.css?v=ui-icons-1" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -112,6 +78,24 @@
     </script>
   </head>
   <body>
+    <!-- Material Symbols and GitHub Octicons. See vendor/LICENSES.txt. -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="icon-chevron-left" viewBox="0 -960 960 960"><path d="M561-240 320-481l241-241 43 43-198 198 198 198-43 43Z"/></symbol>
+      <symbol id="icon-github" viewBox="0 0 16 16"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"></path></symbol>
+      <symbol id="icon-forum" viewBox="0 -960 960 960"><path d="M880-81 721-240H300q-24.75 0-42.37-17.63Q240-275.25 240-300v-80h440q24.75 0 42.38-17.63Q740-415.25 740-440v-280h80q24.75 0 42.38 17.62Q880-684.75 880-660v579ZM140-425l75-75h405v-320H140v395ZM80-280v-540q0-24.75 17.63-42.38Q115.25-880 140-880h480q24.75 0 42.38 17.62Q680-844.75 680-820v320q0 24.75-17.62 42.37Q644.75-440 620-440H240L80-280Zm60-220v-320 320Z"/></symbol>
+      <symbol id="icon-chevron-right" viewBox="0 -960 960 960"><path d="M530-481 332-679l43-43 241 241-241 241-43-43 198-198Z"/></symbol>
+      <symbol id="icon-public" viewBox="0 -960 960 960"><path d="M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM437-141v-82q-35 0-59-26t-24-61v-44L149-559q-5 20-7 39.5t-2 39.5q0 130 84.5 227T437-141Zm294-108q44-48 66.5-107.5T820-480q0-106-58-192.5T607-799v18q0 35-24 61t-59 26h-87v87q0 17-13.5 28T393-568h-83v88h258q17 0 28 13t11 30v127h43q29 0 51 17t30 44Z"/></symbol>
+      <symbol id="icon-search" viewBox="0 -960 960 960"><path d="M796-121 533-384q-30 26-70 40.5T378-329q-108 0-183-75t-75-181q0-106 75-181t182-75q106 0 180.5 75T632-585q0 43-14 83t-42 75l264 262-44 44ZM377-389q81 0 138-57.5T572-585q0-81-57-138.5T377-781q-82 0-139.5 57.5T180-585q0 81 57.5 138.5T377-389Z"/></symbol>
+      <symbol id="icon-flight" viewBox="0 -960 960 960"><path d="M285-80v-83l124-86v-172L80-288v-102l329-231v-188q0-29 21-50t50-21q29 0 50 21t21 50v188l329 231v102L551-421v172l123 86v83l-194-59-195 59Z"/></symbol>
+      <symbol id="icon-groups" viewBox="0 -960 960 960"><path d="M0-240v-53q0-38.57 41.5-62.78Q83-380 150.38-380q12.16 0 23.39.5t22.23 2.15q-8 17.35-12 35.17-4 17.81-4 37.18v65H0Zm240 0v-65q0-32 17.5-58.5T307-410q32-20 76.5-30t96.5-10q53 0 97.5 10t76.5 30q32 20 49 46.5t17 58.5v65H240Zm540 0v-65q0-19.86-3.5-37.43T765-377.27q11-1.73 22.17-2.23 11.17-.5 22.83-.5 67.5 0 108.75 23.77T960-293v53H780Zm-480-60h360v-6q0-37-50.5-60.5T480-390q-79 0-129.5 23.5T300-305v5ZM149.57-410q-28.57 0-49.07-20.56Q80-451.13 80-480q0-29 20.56-49.5Q121.13-550 150-550q29 0 49.5 20.5t20.5 49.93q0 28.57-20.5 49.07T149.57-410Zm660 0q-28.57 0-49.07-20.56Q740-451.13 740-480q0-29 20.56-49.5Q781.13-550 810-550q29 0 49.5 20.5t20.5 49.93q0 28.57-20.5 49.07T809.57-410ZM480-480q-50 0-85-35t-35-85q0-51 35-85.5t85-34.5q51 0 85.5 34.5T600-600q0 50-34.5 85T480-480Zm.35-60Q506-540 523-557.35t17-43Q540-626 522.85-643t-42.5-17q-25.35 0-42.85 17.15t-17.5 42.5q0 25.35 17.35 42.85t43 17.5ZM480-300Zm0-300Z"/></symbol>
+      <symbol id="icon-calendar-month" viewBox="0 -960 960 960"><path d="M180-80q-24 0-42-18t-18-42v-620q0-24 18-42t42-18h65v-60h65v60h340v-60h65v60h65q24 0 42 18t18 42v620q0 24-18 42t-42 18H180Zm0-60h600v-430H180v430Zm0-490h600v-130H180v130Zm0 0v-130 130Zm300 230q-17 0-28.5-11.5T440-440q0-17 11.5-28.5T480-480q17 0 28.5 11.5T520-440q0 17-11.5 28.5T480-400Zm-188.5-11.5Q280-423 280-440t11.5-28.5Q303-480 320-480t28.5 11.5Q360-457 360-440t-11.5 28.5Q337-400 320-400t-28.5-11.5ZM640-400q-17 0-28.5-11.5T600-440q0-17 11.5-28.5T640-480q17 0 28.5 11.5T680-440q0 17-11.5 28.5T640-400ZM480-240q-17 0-28.5-11.5T440-280q0-17 11.5-28.5T480-320q17 0 28.5 11.5T520-280q0 17-11.5 28.5T480-240Zm-188.5-11.5Q280-263 280-280t11.5-28.5Q303-320 320-320t28.5 11.5Q360-297 360-280t-11.5 28.5Q337-240 320-240t-28.5-11.5ZM640-240q-17 0-28.5-11.5T600-280q0-17 11.5-28.5T640-320q17 0 28.5 11.5T680-280q0 17-11.5 28.5T640-240Z"/></symbol>
+      <symbol id="icon-zoom-in" viewBox="0 -960 960 960"><path d="M796-121 533-384q-30 26-69.96 40.5Q423.08-329 378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l264 262-44 44ZM377-389q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Zm-31-85v-82h-82v-60h82v-81h60v81h81v60h-81v82h-60Z"/></symbol>
+      <symbol id="icon-zoom-out" viewBox="0 -960 960 960"><path d="M796-121 533-384q-30 26-70 40.5T378-329q-108 0-183-75t-75-181q0-106 75-181t182-75q106 0 180.5 75T632-585q0 43-14 83t-42 75l264 262-44 44ZM377-389q81 0 138-57.5T572-585q0-81-57-138.5T377-781q-82 0-139.5 57.5T180-585q0 81 57.5 138.5T377-389ZM275-556v-60h201v60H275Z"/></symbol>
+      <symbol id="icon-restart-alt" viewBox="0 -960 960 960"><path d="M451-122q-123-10-207-101t-84-216q0-77 35.5-145T295-695l43 43q-56 33-87 90.5T220-439q0 100 66 173t165 84v60Zm60 0v-60q100-12 165-84.5T741-439q0-109-75.5-184.5T481-699h-20l60 60-43 43-133-133 133-133 43 43-60 60h20q134 0 227 93.5T801-439q0 125-83.5 216T511-122Z"/></symbol>
+      <symbol id="icon-close" viewBox="0 -960 960 960"><path d="m249-207-42-42 231-231-231-231 42-42 231 231 231-231 42 42-231 231 231 231-42 42-231-231-231 231Z"/></symbol>
+      <symbol id="icon-open-in-new" viewBox="0 -960 960 960"><path d="M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h279v60H180v600h600v-279h60v279q0 24-18 42t-42 18H180Zm202-219-42-43 398-398H519v-60h321v321h-60v-218L382-339Z"/></symbol>
+      <symbol id="icon-refresh" viewBox="0 -960 960 960"><path d="M480-160q-133 0-226.5-93.5T160-480q0-133 93.5-226.5T480-800q85 0 149 34.5T740-671v-129h60v254H546v-60h168q-38-60-97-97t-137-37q-109 0-184.5 75.5T220-480q0 109 75.5 184.5T480-220q83 0 152-47.5T728-393h62q-29 105-115 169t-195 64Z"/></symbol>
+    </svg>
     <header class="seo-header" aria-label="页面标题">
       <h1>全国邦群地图</h1>
       <p>
@@ -134,7 +118,7 @@
             <div class="intro-card-header">
               <h2 id="introTitle" class="card-title">全国邦群地图</h2>
               <md-filled-tonal-button id="introCloseBtn" class="intro-action-btn" aria-label="收起介绍" aria-expanded="true">
-                <md-icon slot="icon">chevron_left</md-icon>
+                <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
                 收起
               </md-filled-tonal-button>
             </div>
@@ -175,7 +159,7 @@
                 rel="noopener noreferrer"
                 aria-label="GitHub 开源地址"
               >
-                <img slot="icon" src="https://github.githubassets.com/favicons/favicon.svg" alt="" width="18" height="18" />
+                <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-github"></use></svg>
                 开源仓库（求求了给个Star吧😭）
               </md-outlined-button>
 
@@ -184,7 +168,7 @@
                 class="feedback-link"
                 aria-label="反馈与杂谈邦群"
               >
-                <md-icon slot="icon">forum</md-icon>
+                <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-forum"></use></svg>
                 反馈与杂谈邦群（宣）：1033517952
               </md-filled-tonal-button>
             </div>
@@ -194,6 +178,7 @@
               src="https://count.getloli.com/get/@HELPMEEADICE-Bandori-Web"
               alt="访问计数器"
               loading="lazy"
+              onerror="this.remove()"
             />
           </div>
         </div>
@@ -208,7 +193,7 @@
         >
           <md-ripple></md-ripple>
           <md-focus-ring></md-focus-ring>
-          <md-icon class="intro-expand-icon" aria-hidden="true">chevron_right</md-icon>
+          <svg class="ui-icon intro-expand-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
           <span class="intro-expand-label">简介</span>
         </button>
       </section>
@@ -226,10 +211,10 @@
           <div id="listTools" class="list-tools">
             <div class="search-row">
               <md-filter-chip id="globalSearchBtn" label="全局搜索" title="切换全局搜索">
-                <md-icon slot="icon">public</md-icon>
+                <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-public"></use></svg>
               </md-filter-chip>
               <md-outlined-text-field id="searchInput" class="md3-search-field" type="search" label="群名/群号/地名" placeholder="输入关键词">
-                <md-icon slot="leading-icon">search</md-icon>
+                <svg class="ui-icon" slot="leading-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
               </md-outlined-text-field>
             </div>
             <div class="tool-row">
@@ -252,15 +237,15 @@
       </section>
 
       <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn">
-        <md-icon slot="icon">flight</md-icon>
+        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-flight"></use></svg>
         国外
       </md-filled-tonal-button>
       <md-filled-tonal-button id="nonRegionalToggleBtn" class="side-toggle-btn secondary-toggle-btn">
-        <md-icon slot="icon">groups</md-icon>
+        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-groups"></use></svg>
         非地区
       </md-filled-tonal-button>
       <md-filled-tonal-button id="calendarToggleBtn" class="side-toggle-btn tertiary-toggle-btn">
-        <md-icon slot="icon">calendar_month</md-icon>
+        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-calendar-month"></use></svg>
         活动日历
       </md-filled-tonal-button>
       <div id="mobileSheetHandle" class="mobile-sheet-handle" aria-hidden="true">
@@ -272,15 +257,15 @@
         <h2 class="card-title">地图控件</h2>
         <div class="control-row">
           <md-filled-button id="zoomInBtn">
-            <md-icon slot="icon">zoom_in</md-icon>
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-zoom-in"></use></svg>
             放大
           </md-filled-button>
           <md-filled-button id="zoomOutBtn">
-            <md-icon slot="icon">zoom_out</md-icon>
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-zoom-out"></use></svg>
             缩小
           </md-filled-button>
           <md-filled-tonal-button id="resetViewBtn">
-            <md-icon slot="icon">restart_alt</md-icon>
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-restart-alt"></use></svg>
             <span class="btn-label">重置</span>
           </md-filled-tonal-button>
         </div>
@@ -293,7 +278,7 @@
       <md-dialog id="feedbackModal" class="md3-dialog" aria-label="反馈群二维码">
         <div slot="headline" class="dialog-headline">
           <span>反馈与杂谈邦群</span>
-          <md-icon-button id="feedbackModalClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+          <md-icon-button id="feedbackModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content">
           <img src="./qrcode.webp" alt="反馈群二维码" class="feedback-modal-image" loading="lazy" />
@@ -304,7 +289,7 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            <md-icon slot="icon">open_in_new</md-icon>
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-open-in-new"></use></svg>
             前往加群链接
           </md-filled-button>
         </div>
@@ -313,7 +298,7 @@
       <md-dialog id="easterModal" class="md3-dialog" aria-label="彩蛋内容">
         <div slot="headline" class="dialog-headline">
           <span class="easter-title">ksm...我的ksm...</span>
-          <md-icon-button id="easterModalClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+          <md-icon-button id="easterModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content">
           <p id="easterText" class="easter-text"></p>
@@ -323,11 +308,11 @@
       <md-dialog id="calendarModal" class="md3-dialog calendar-dialog" aria-label="活动日历">
         <div slot="headline" class="dialog-headline">
           <div class="calendar-header">
-            <md-icon-button id="calendarPrevBtn" aria-label="上个月"><md-icon>chevron_left</md-icon></md-icon-button>
+            <md-icon-button id="calendarPrevBtn" aria-label="上个月"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></md-icon-button>
             <h3 id="calendarTitle" class="calendar-title">活动日历</h3>
-            <md-icon-button id="calendarNextBtn" aria-label="下个月"><md-icon>chevron_right</md-icon></md-icon-button>
+            <md-icon-button id="calendarNextBtn" aria-label="下个月"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></md-icon-button>
           </div>
-          <md-icon-button id="calendarModalClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+          <md-icon-button id="calendarModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content calendar-modal-scroll">
           <div id="calendarGrid" class="calendar-grid"></div>
@@ -338,7 +323,7 @@
       <md-dialog id="eventPosterModal" class="md3-dialog poster-dialog" aria-label="活动宣传图">
         <div slot="headline" class="dialog-headline">
           <span id="eventPosterTitle" class="event-poster-title">活动详情</span>
-          <md-icon-button id="eventPosterClose" aria-label="关闭"><md-icon>close</md-icon></md-icon-button>
+          <md-icon-button id="eventPosterClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content event-poster-scroll">
           <img id="eventPosterImage" class="event-poster-image" alt="活动宣传图" loading="lazy" />
@@ -347,7 +332,7 @@
       </md-dialog>
 
       <md-filled-button id="refreshApiBtn" class="context-refresh-btn">
-        <md-icon slot="icon">refresh</md-icon>
+        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
         <span class="btn-label">刷新数据</span>
       </md-filled-button>
 
@@ -358,12 +343,11 @@
       <a href="https://icp.gov.moe/?keyword=20260423" target="_blank" rel="noopener noreferrer">萌ICP备20260423号</a>
     </footer>
 
-    <script defer src="https://cdn.jsdmirror.com/npm/d3@7.9.0/dist/d3.min.js"></script>
     <script defer src="./map-data.js?v=3"></script>
     <script defer src="./locations.js?v=1"></script>
     <script defer src="./city-matcher.js?v=3"></script>
-    <script defer src="./city-renderer.js?v=2"></script>
-    <script defer src="./app.js?v=city-zoom-4"></script>
+    <script defer src="./city-renderer.js?v=3"></script>
+    <script defer src="./app.js?v=city-zoom-5"></script>
     <script defer src="./calendar.js?v=2"></script>
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "78b2b1119eac4ef7b65a6197c9436394"}'></script>
   </body>

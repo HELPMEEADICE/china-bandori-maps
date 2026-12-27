@@ -252,7 +252,7 @@ flowchart TD
 | 交互逻辑 | `app.js` | 数据处理、状态管理、事件绑定、渲染 |
 | 地图依赖 | `map-data.js`、`city-matcher.js`、`city-renderer.js` | 省市边界、地名、城市归属匹配与市级地图绘制 |
 | 数据文件 | `bandori.json` | 接口不可用时的离线兜底 |
-| 第三方库 | D3.js | SVG 地图与可视化交互 |
+| 第三方库 | Material Web、D3.js | 界面组件、地图绘制和缩放交互 |
 
 ### 技术关系图
 
@@ -287,6 +287,9 @@ graph TD
 ├─ locations.js            # 市政府驻地、学校和校区归属
 ├─ city-matcher.js         # 自动匹配城市和区县
 ├─ city-renderer.js        # 绘制可见市界、群数和地名
+├─ vendor/                 # 本地组件、地图交互脚本、字体及第三方许可
+├─ tools/ui/               # 前端依赖打包入口
+├─ tools/build_map_font.py # 生成 Noto Sans SC 字体子集
 ├─ tools/build_map.py      # 重新生成地图数据
 ├─ tests/                  # 用 node --test 运行测试
 ├─ bandori.json            # 本地兜底数据
@@ -304,7 +307,7 @@ graph TD
 
 ### 方式一：直接打开
 
-适合快速预览。直接打开时，区县边界、作者收集的群聊、活动和备用群聊数据从 `local-data.js` 读取。线上群聊接口和页面依赖仍需联网。
+适合快速预览。直接打开时，区县边界、作者收集的群聊、活动和备用群聊数据从 `local-data.js` 读取。地图、图标、字体和界面组件可离线使用。实时群聊数据和访问计数器仍需联网。
 
 1. 下载或克隆项目。
 2. 直接双击 `index.html`。
@@ -321,6 +324,22 @@ graph TD
 | VS Code 插件 | Live Server |
 
 启动后访问对应本地地址即可。
+
+### 更新界面资源
+
+部署时保留 `vendor/` 即可。图标以 SVG 内嵌在 `index.html` 中。只有调整组件或 D3 依赖时，才需要在仓库根目录运行以下命令并提交生成的 `vendor/map-ui.min.js`。
+
+```sh
+npm ci --prefix tools/ui
+npm run build --prefix tools/ui
+```
+
+界面使用 Roboto 和 Noto Sans SC，地图地名和数字优先使用 Noto Sans SC。新增地名或界面文字后，可以用 [Noto Sans SC 可变字体](https://github.com/google/fonts/tree/main/ofl/notosanssc) 重新生成字形子集。未收录的字符会回退到系统字体。第三方资源版本和许可见 [vendor/LICENSES.txt](./vendor/LICENSES.txt)。
+
+```sh
+python -m pip install fonttools brotli
+python tools/build_map_font.py "map-build/NotoSansSC[wght].ttf"
+```
 
 ### 启动流程图
 

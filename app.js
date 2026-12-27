@@ -816,7 +816,7 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
     colors = {
       fill: style.getPropertyValue('--pink-1'), empty: style.color, selected: style.getPropertyValue('--pink-4'),
       border: color('surface-container-lowest'), primary: color('primary'),
-      onPrimary: color('on-primary'), text: color('on-surface'), font: style.getPropertyValue('--md-ref-typeface-plain')
+      onPrimary: color('on-primary'), text: color('on-surface'), font: style.fontFamily
     };
   }
 
@@ -868,6 +868,13 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
     worker = null;
   }
 
+  // 画布不会跟随字体加载自动更新，作废使用系统字体绘制的缓存和在途帧。
+  function redrawLabels() {
+    if (!canvas.isConnected || (!cached && !pending)) return;
+    refresh();
+    if (layer.classList.contains('city-mode')) update(d3.zoomTransform(viewport.node()), true);
+  }
+
   function fallback() {
     destroy();
     pending = queued = null;
@@ -877,11 +884,15 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
   }
 
   refresh();
+  if (document.fonts?.status === 'loading') {
+    document.fonts.ready.then(() => { if (!worker) redrawLabels(); });
+  }
   if (State.districts.length) setDistricts();
   if (bitmap) {
     try {
-      worker = new Worker('./city-renderer.js?v=2');
+      worker = new Worker('./city-renderer.js?v=3');
       worker.onmessage = ({ data }) => {
+        if (data.fontReady) return redrawLabels();
         const frame = pending, next = queued;
         pending = queued = null;
         // 过期的选中状态和主题不能覆盖新画面。退回省级后也不必再补绘。
