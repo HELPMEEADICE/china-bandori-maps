@@ -22,7 +22,7 @@
     
     <script defer src="./vendor/map-ui.min.js?v=1" fetchpriority="high"></script>
     <link rel="preload" href="./provinces-data.js?v=1" as="script" fetchpriority="high" />
-    <link rel="preload" href="./app.js?v=perf-1" as="script" fetchpriority="high" />
+    <link rel="preload" href="./app.js?v=perf-2" as="script" fetchpriority="high" />
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
     <link rel="dns-prefetch" href="https://count.getloli.com" />
     <link rel="dns-prefetch" href="https://static.cloudflareinsights.com" />
@@ -45,9 +45,9 @@
       content="查看全国与海外 BanG Dream! 邦群分布，支持省份浏览、全局搜索和快速复制群号。"
     />
     <meta name="twitter:image" content="https://mapapi.enldm.cyou/BanG_Dream!_logo.svg" />
-    <link rel="preload" href="./styles.css?v=ui-icons-1" as="style" />
+    <link rel="preload" href="./styles.css?v=perf-2" as="style" />
     <link rel="preload" href="./BanG_Dream!_logo.svg" as="image" fetchpriority="high" />
-    <link rel="stylesheet" href="./styles.css?v=ui-icons-1" />
+    <link rel="stylesheet" href="./styles.css?v=perf-2" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -218,7 +218,7 @@
               </md-outlined-text-field>
             </div>
             <div class="tool-row">
-              <md-outlined-select id="typeFilter" class="md3-type-select" label="类型">
+              <md-outlined-select id="typeFilter" class="md3-type-select" label="类型" menu-positioning="fixed">
                 <md-select-option value="all" selected><div slot="headline">全部</div></md-select-option>
                 <md-select-option value="region"><div slot="headline">地区</div></md-select-option>
                 <md-select-option value="school"><div slot="headline">校群</div></md-select-option>
@@ -226,10 +226,10 @@
               </md-outlined-select>
             </div>
             <md-chip-set id="sortBar" class="sort-bar" aria-label="排序方式">
-              <md-filter-chip class="sort-btn" data-sort="default" label="默认" selected></md-filter-chip>
-              <md-filter-chip class="sort-btn" data-sort="time_desc" label="认证时间 ↓"></md-filter-chip>
-              <md-filter-chip class="sort-btn" data-sort="name_asc" label="首字母 A→Z"></md-filter-chip>
-              <md-filter-chip class="sort-btn" data-sort="type_asc" label="类型 A→Z"></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort-field="default" data-sort="default" label="默认" selected></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort-field="time" data-sort="time_desc" label="认证时间 ↓"></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort-field="name" data-sort="name_asc" label="首字母 A→Z"></md-filter-chip>
+              <md-filter-chip class="sort-btn" data-sort-field="type" data-sort="type_asc" label="类型 A→Z"></md-filter-chip>
             </md-chip-set>
           </div>
           <div id="groupList" class="group-list"></div>
@@ -344,8 +344,8 @@
     </footer>
 
     <script defer src="./provinces-data.js?v=1"></script>
-    <script defer src="./app.js?v=perf-1"></script>
-    <script defer src="./calendar.js?v=3"></script>
+    <script defer src="./app.js?v=perf-2"></script>
+    <script defer src="./calendar.js?v=4"></script>
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "78b2b1119eac4ef7b65a6197c9436394"}'></script>
   </body>
 </html>

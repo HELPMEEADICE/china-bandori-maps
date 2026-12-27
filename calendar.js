@@ -14,6 +14,12 @@
     return document.getElementById(id);
   }
 
+  function escapeHTML(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   function formatDateKey(date) {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -51,9 +57,9 @@
   }
 
   async function openCalendar() {
-    if (!state.selectedDateKey) {
-      state.selectedDateKey = formatDateKey(new Date(state.currentDate.getFullYear(), state.currentDate.getMonth(), 1));
-    }
+    const today = new Date();
+    state.currentDate = new Date(today.getFullYear(), today.getMonth(), 1);
+    state.selectedDateKey = formatDateKey(today);
     if (!state.eventsLoaded) {
       els.calendarEventList.innerHTML = '<div class="calendar-empty">正在加载活动数据...</div>';
       renderCalendar();
@@ -73,7 +79,14 @@
   function openPoster(eventData) {
     els.eventPosterTitle.textContent = eventData.event || '活动详情';
     els.eventPosterText.textContent = eventData.raw_text || '';
-    els.eventPosterImage.src = `./images/${eventData.image}`;
+    const imageFile = String(eventData.image || '').trim();
+    if (imageFile) {
+      els.eventPosterImage.hidden = false;
+      els.eventPosterImage.src = `./images/${imageFile}`;
+    } else {
+      els.eventPosterImage.hidden = true;
+      els.eventPosterImage.removeAttribute('src');
+    }
     els.eventPosterModal?.show?.();
   }
 
@@ -104,11 +117,11 @@
         }));
         const official = Number(item.offical) === 1;
         return `
-          <button class="calendar-event-item ${official ? 'official' : ''}" type="button" data-event-key="${eventKey}" data-date="${dateKey}">
+          <button class="calendar-event-item ${official ? 'official' : ''}" type="button" data-event-key="${eventKey}" data-date="${escapeHTML(dateKey)}">
             <md-ripple></md-ripple>
-            <div class="calendar-event-date">${dateKey}</div>
-            <div class="calendar-event-name">${item.event || '未命名活动'}</div>
-            <div class="calendar-event-text">${item.raw_text || ''}</div>
+            <div class="calendar-event-date">${escapeHTML(dateKey)}</div>
+            <div class="calendar-event-name">${escapeHTML(item.event || '未命名活动')}</div>
+            <div class="calendar-event-text">${escapeHTML(item.raw_text || '')}</div>
           </button>
         `;
       })
@@ -140,6 +153,7 @@
       cells.push('<div class="calendar-cell empty"></div>');
     }
 
+    const todayKey = formatDateKey(new Date());
     for (let day = 1; day <= totalDays; day += 1) {
       const date = new Date(year, month, day);
       const key = formatDateKey(date);
@@ -147,6 +161,7 @@
       const officialCount = events.filter((item) => Number(item.offical) === 1).length;
       const normalCount = events.length - officialCount;
       const selected = state.selectedDateKey === key ? 'selected' : '';
+      const todayClass = key === todayKey ? 'today' : '';
       const dotsHtml = (normalCount > 0 || officialCount > 0)
         ? `<span class="calendar-dot-row">
              ${normalCount > 0 ? `<span class="calendar-dot">${normalCount}</span>` : ''}
@@ -154,7 +169,7 @@
            </span>`
         : '';
       cells.push(`
-        <button class="calendar-cell ${events.length ? 'has-event' : ''} ${selected}" type="button" data-date="${key}">
+        <button class="calendar-cell ${events.length ? 'has-event' : ''} ${selected} ${todayClass}" type="button" data-date="${key}">
           <span class="calendar-day">${day}</span>
           ${dotsHtml}
         </button>
@@ -225,6 +240,9 @@
     });
 
     els.eventPosterClose?.addEventListener('click', closePoster);
+    els.eventPosterImage?.addEventListener('error', () => {
+      els.eventPosterImage.hidden = true;
+    });
   }
 
   async function init() {

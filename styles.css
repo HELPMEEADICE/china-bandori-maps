@@ -783,6 +783,10 @@ body {
   --md-outlined-select-text-field-container-shape: 12px;
   --md-outlined-select-text-field-top-space: 10px;
   --md-outlined-select-text-field-bottom-space: 10px;
+  --md-menu-container-color: var(--md-sys-color-surface-container-high);
+  --md-menu-item-label-text-color: var(--md-sys-color-on-surface);
+  --md-menu-item-selected-label-text-color: var(--md-sys-color-on-primary-container);
+  --md-menu-item-selected-container-color: var(--md-sys-color-primary-container);
 }
 
 .sort-bar {
@@ -1134,6 +1138,7 @@ body {
   color: var(--md-sys-color-primary);
   font-size: 18px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .calendar-grid {
@@ -1201,6 +1206,11 @@ body {
 .calendar-cell.selected {
   background: var(--md-sys-color-primary-container);
   border-color: var(--md-sys-color-primary);
+}
+
+.calendar-cell.today:not(.selected) {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
 }
 
 .calendar-day {
@@ -1286,6 +1296,10 @@ body {
   margin: 4px 0 12px;
 }
 
+.event-poster-image[hidden] {
+  display: none !important;
+}
+
 /* ================== 刷新按钮 ================== */
 .context-refresh-btn {
   position: fixed;
@@ -1341,13 +1355,14 @@ body {
     --intro-expanded-width: calc(100vw - 16px);
     top: 8px;
     left: 8px;
+    z-index: 25;
     width: var(--intro-expanded-width);
     padding: 0;
     border-radius: 20px;
   }
 
   .intro-card-content {
-    max-height: 40vh;
+    max-height: min(68dvh, calc(100dvh - 88px));
     padding: 12px;
   }
 
@@ -1379,14 +1394,28 @@ body {
     top: auto;
     left: 8px;
     right: 8px;
-    bottom: 8px;
+    bottom: 32px;
     width: calc(100vw - 16px);
     height: 46%;
-    max-height: 82%;
+    max-height: calc(82% - 24px);
     border-radius: 20px;
     display: flex;
     flex-direction: column;
     transition: none;
+  }
+
+  #siteFooter {
+    bottom: 4px;
+    font-size: 11px;
+    z-index: 15;
+  }
+
+  .calendar-header {
+    gap: 2px;
+  }
+
+  .calendar-title {
+    font-size: 15px;
   }
 
   .mobile-sheet-handle {

@@ -139,8 +139,12 @@ const Utils = {
 // ==========================================
 // 3. UI 与 DOM 操作 (UI Layer)
 // ==========================================
+const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
+const zhCollator = new Intl.Collator('zh-CN');
+const copyResetTimers = new WeakMap();
+
 function clampMobileSheetHeight(height) {
-  const available = document.getElementById('map').clientHeight || window.innerHeight;
+  const available = (document.getElementById('map').clientHeight || window.innerHeight) - 32;
   return Math.max(Math.round(available * 0.28), Math.min(Math.floor(available * 0.82), height));
 }
 
@@ -340,25 +344,37 @@ function updateSortButtonView() {
   const sortBar = document.getElementById('sortBar');
   if (!sortBar) return;
 
-  sortBar.querySelectorAll('.sort-btn').forEach((btn) => {
-    const key = btn.getAttribute('data-sort') || '';
-    btn.classList.remove('active');
-
-    const config = {
-      default: { text: '默认', active: State.listSort === 'default', next: 'default' },
-      time_desc: { text: State.listSort === 'time_asc' ? '认证时间 ↑' : '认证时间 ↓', active: ['time_asc', 'time_desc'].includes(State.listSort), next: State.listSort === 'time_asc' ? 'time_asc' : 'time_desc' },
-      name_asc: { text: State.listSort === 'name_desc' ? '首字母 Z→A' : '首字母 A→Z', active: ['name_asc', 'name_desc'].includes(State.listSort), next: State.listSort === 'name_desc' ? 'name_desc' : 'name_asc' },
-      type_asc: { text: State.listSort === 'type_desc' ? '类型 Z→A' : '类型 A→Z', active: ['type_asc', 'type_desc'].includes(State.listSort), next: State.listSort === 'type_desc' ? 'type_desc' : 'type_asc' }
-    };
-
-    const targetConfig = config[key.split('_')[0] + (key.includes('desc') ? '_desc' : (key === 'default' ? '' : '_asc'))] || config[key];
-    
-    if (targetConfig) {
-      btn.label = targetConfig.text;
-      btn.selected = targetConfig.active;
-      btn.classList.toggle('active', targetConfig.active);
-      btn.setAttribute('data-sort', targetConfig.next);
+  const sortConfig = {
+    default: {
+      text: '默认',
+      active: State.listSort === 'default',
+      value: 'default'
+    },
+    time: {
+      text: State.listSort === 'time_asc' ? '认证时间 ↑' : '认证时间 ↓',
+      active: State.listSort === 'time_asc' || State.listSort === 'time_desc',
+      value: State.listSort === 'time_asc' ? 'time_asc' : 'time_desc'
+    },
+    name: {
+      text: State.listSort === 'name_desc' ? '首字母 Z→A' : '首字母 A→Z',
+      active: State.listSort === 'name_asc' || State.listSort === 'name_desc',
+      value: State.listSort === 'name_desc' ? 'name_desc' : 'name_asc'
+    },
+    type: {
+      text: State.listSort === 'type_desc' ? '类型 Z→A' : '类型 A→Z',
+      active: State.listSort === 'type_asc' || State.listSort === 'type_desc',
+      value: State.listSort === 'type_desc' ? 'type_desc' : 'type_asc'
     }
+  };
+
+  sortBar.querySelectorAll('.sort-btn').forEach((btn) => {
+    const field = btn.getAttribute('data-sort-field') || (btn.getAttribute('data-sort') || '').split('_')[0];
+    const targetConfig = sortConfig[field];
+    if (!targetConfig) return;
+    btn.label = targetConfig.text;
+    btn.selected = targetConfig.active;
+    btn.classList.toggle('active', targetConfig.active);
+    btn.setAttribute('data-sort', targetConfig.value);
   });
 }
 
@@ -371,25 +387,25 @@ function getFilteredSortedRows(rows) {
   }
 
   if (State.listQuery) {
-    result = result.filter(item => 
-      String(item.name || '').toLowerCase().includes(State.listQuery) || 
-      String(item.info || '').toLowerCase().includes(State.listQuery) ||
-      State.rowCities.get(item)?.name.includes(State.listQuery) ||
-      State.rowDistricts.get(item)?.name.includes(State.listQuery)
+    const q = State.listQuery;
+    result = result.filter(item =>
+      (item._searchText || '').includes(q) ||
+      State.rowCities.get(item)?.name.includes(q) ||
+      State.rowDistricts.get(item)?.name.includes(q)
     );
   }
 
-  // 2. 排序策略 (Strategy Pattern)
+  // 2. 排序策略 (复用 Collator 与预计算时间戳，避免每次比较重建 Date/Intl)
   const sortStrategies = {
-    time_desc: (a, b) => (new Date(b.created_at || 0).getTime() || 0) - (new Date(a.created_at || 0).getTime() || 0),
-    time_asc: (a, b) => (new Date(a.created_at || 0).getTime() || 0) - (new Date(b.created_at || 0).getTime() || 0),
-    name_asc: (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN-u-co-pinyin'),
-    name_desc: (a, b) => String(b.name || '').localeCompare(String(a.name || ''), 'zh-CN-u-co-pinyin'),
-    type_asc: (a, b) => Utils.groupTypeText(a.type).localeCompare(Utils.groupTypeText(b.type), 'zh-CN-u-co-pinyin') || String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN-u-co-pinyin'),
-    type_desc: (a, b) => Utils.groupTypeText(b.type).localeCompare(Utils.groupTypeText(a.type), 'zh-CN-u-co-pinyin') || String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN-u-co-pinyin'),
+    time_desc: (a, b) => (b._ts || 0) - (a._ts || 0),
+    time_asc: (a, b) => (a._ts || 0) - (b._ts || 0),
+    name_asc: (a, b) => pinyinCollator.compare(a._nameStr || '', b._nameStr || ''),
+    name_desc: (a, b) => pinyinCollator.compare(b._nameStr || '', a._nameStr || ''),
+    type_asc: (a, b) => pinyinCollator.compare(a._typeText || '', b._typeText || '') || pinyinCollator.compare(a._nameStr || '', b._nameStr || ''),
+    type_desc: (a, b) => pinyinCollator.compare(b._typeText || '', a._typeText || '') || pinyinCollator.compare(a._nameStr || '', b._nameStr || ''),
     default: (a, b) => {
       if ((b.verified || 0) !== (a.verified || 0)) return (b.verified || 0) - (a.verified || 0);
-      return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+      return zhCollator.compare(a._nameStr || '', b._nameStr || '');
     }
   };
 
@@ -516,7 +532,7 @@ function syncIntroA11y(isCollapsed) {
 
   if (closeBtn) closeBtn.setAttribute('aria-expanded', String(!isCollapsed));
   if (expandBtn) {
-    expandBtn.setAttribute('aria-expanded', String(isCollapsed));
+    expandBtn.setAttribute('aria-expanded', String(!isCollapsed));
     expandBtn.setAttribute('aria-hidden', String(!isCollapsed));
     expandBtn.tabIndex = isCollapsed ? 0 : -1;
   }
@@ -674,11 +690,29 @@ function hideMapBubble() {
 
 function placeMapBubble(anchorX, anchorY, transform, animate = false) {
   const bubble = document.getElementById('badgeBubble');
-  if (!bubble) return;
+  const mapEl = document.getElementById('map');
+  if (!bubble || !mapEl) return;
+
+  const rawX = transform.applyX(anchorX);
+  const rawY = transform.applyY(anchorY);
+  const vw = mapEl.clientWidth || window.innerWidth;
+  const vh = mapEl.clientHeight || window.innerHeight;
+
+  // 若锚点已随拖拽/缩放移出视口外，自动关闭气泡避免悬空或裁切。
+  if (bubble.classList.contains('open') && (rawX < -48 || rawX > vw + 48 || rawY < -48 || rawY > vh + 48)) {
+    hideMapBubble();
+    return;
+  }
+
+  const margin = 12;
+  const halfW = Math.min((bubble.offsetWidth || 260) / 2, vw / 2 - margin);
+  const halfH = Math.min((bubble.offsetHeight || 160) / 2, vh / 2 - margin);
+  const clampedX = Math.max(halfW + margin, Math.min(vw - halfW - margin, rawX));
+  const clampedY = Math.max(halfH + margin, Math.min(vh - halfH - margin, rawY));
 
   // 仅切换已打开的气泡时平滑移动，拖动和缩放时紧跟徽标。
   bubble.classList.toggle('instant-place', !animate);
-  bubble.style.translate = `${transform.applyX(anchorX)}px ${transform.applyY(anchorY)}px`;
+  bubble.style.translate = `${clampedX}px ${clampedY}px`;
 }
 
 function showMapBubble(region, anchorX, anchorY) {
@@ -746,6 +780,7 @@ function showMapBubble(region, anchorX, anchorY) {
     if (myToken !== State.bubbleAnimToken) return;
     bubble.inert = false;
     bubble.classList.add('open');
+    placeMapBubble(anchorX, anchorY, d3.zoomTransform(State.mapViewState.viewport.node()), isCurrentlyOpen);
     bubble.querySelectorAll('.bubble-name').forEach(el => {
       el.classList.toggle('marquee', el.scrollWidth > el.parentElement.clientWidth + 4);
     });
@@ -764,6 +799,7 @@ function showRegionTooltip(event, region) {
 }
 
 function drawProvinces(layer) {
+  const viewportNode = document.getElementById('mapViewport');
   return layer.selectAll('path').data(BandoriMap.provinces).join('path')
     .attr('class', 'province')
     .attr('id', d => d.id)
@@ -771,7 +807,12 @@ function drawProvinces(layer) {
     .attr('d', d => d.d)
     .on('click', (event, d) => selectRegion(d))
     .on('pointerenter', (event, d) => {
-      if (event.pointerType !== 'touch') showRegionTooltip(event, d);
+      if (event.pointerType !== 'touch' && !viewportNode?.classList.contains('interacting')) showRegionTooltip(event, d);
+    })
+    .on('pointermove', (event) => {
+      if (event.pointerType !== 'touch' && !viewportNode?.classList.contains('interacting')) {
+        d3.select('#tooltip').style('left', `${event.clientX + 12}px`).style('top', `${event.clientY + 12}px`);
+      }
     })
     .on('pointerleave', () => d3.select('#tooltip').style('opacity', 0));
 }
@@ -1718,6 +1759,10 @@ async function reloadBandoriData() {
   State.loadingDistrictParents = new Set();
 
   rows.forEach(item => {
+    item._nameStr = String(item.name || '');
+    item._typeText = Utils.groupTypeText(item.type);
+    item._searchText = `${item._nameStr}\n${String(item.info || '')}`.toLowerCase();
+    item._ts = new Date(item.created_at || 0).getTime() || 0;
     const key = item.type === 'non-regional'
       ? '__non_regional__'
       : Utils.normalizeProvinceName(item.province);
@@ -1754,9 +1799,18 @@ function bindAllStaticEvents() {
     try {
       await navigator.clipboard.writeText(text);
       const targetEl = trigger.querySelector('.bubble-id') || trigger;
-      const oldText = targetEl.textContent;
+      if (targetEl.dataset.origText === undefined) {
+        targetEl.dataset.origText = targetEl.textContent;
+      }
+      clearTimeout(copyResetTimers.get(targetEl));
       targetEl.textContent = '已复制';
-      setTimeout(() => targetEl.textContent = oldText, 900);
+      copyResetTimers.set(targetEl, setTimeout(() => {
+        if (targetEl.dataset.origText !== undefined) {
+          targetEl.textContent = targetEl.dataset.origText;
+          delete targetEl.dataset.origText;
+        }
+        copyResetTimers.delete(targetEl);
+      }, 900));
     } catch (err) {}
   });
 
@@ -1777,7 +1831,14 @@ function bindAllStaticEvents() {
   });
   document.getElementById('sortBar')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.sort-btn');
-    if (btn) { State.listSort = btn.getAttribute('data-sort') || 'default'; updateSortButtonView(); renderCurrentDetail(); }
+    if (!btn) return;
+    const field = btn.getAttribute('data-sort-field') || (btn.getAttribute('data-sort') || '').split('_')[0];
+    if (field === 'default') State.listSort = 'default';
+    else if (field === 'time') State.listSort = State.listSort === 'time_desc' ? 'time_asc' : 'time_desc';
+    else if (field === 'name') State.listSort = State.listSort === 'name_asc' ? 'name_desc' : 'name_asc';
+    else if (field === 'type') State.listSort = State.listSort === 'type_asc' ? 'type_desc' : 'type_asc';
+    updateSortButtonView();
+    renderCurrentDetail();
   });
 
   // 3. 地图控制与重置视图
