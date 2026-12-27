@@ -25,8 +25,8 @@
     <link rel="preconnect" href="https://mapapi.enldm.cyou" crossorigin />
     
     <link rel="preload" href="https://cdn.jsdmirror.com/npm/d3@7.9.0/dist/d3.min.js" as="script" fetchpriority="high" />
-    <link rel="preload" href="./china.min.js" as="script" fetchpriority="high" />
-    <link rel="preload" href="./app.js?v=map-layers-1" as="script" fetchpriority="high" />
+    <link rel="preload" href="./map-data.js" as="script" fetchpriority="high" />
+    <link rel="preload" href="./app.js?v=city-zoom-1" as="script" fetchpriority="high" />
     <link rel="dns-prefetch" href="https://cdn.jsdmirror.com" />
     <link rel="dns-prefetch" href="https://esm.run" />
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
@@ -79,9 +79,9 @@
       content="查看全国与海外 BanG Dream! 邦群分布，支持省份浏览、全局搜索和快速复制群号。"
     />
     <meta name="twitter:image" content="https://mapapi.enldm.cyou/BanG_Dream!_logo.svg" />
-    <link rel="preload" href="./styles.css?v=map-layers-1" as="style" />
+    <link rel="preload" href="./styles.css?v=city-zoom-1" as="style" />
     <link rel="preload" href="./BanG_Dream!_logo.svg" as="image" fetchpriority="high" />
-    <link rel="stylesheet" href="./styles.css?v=map-layers-1" />
+    <link rel="stylesheet" href="./styles.css?v=city-zoom-1" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -148,7 +148,7 @@
               decoding="async"
             />
             <p class="card-body">
-              本网站用于聚合展示全国各省及海外地区的 BanG Dream! 群聊信息，支持地图缩放、拖拽、分省查看、国外切换与一键复制群号，帮助同好快速找到组织。
+              点击省份查看当地的 BanG Dream! 群聊。放大地图可查看市界，点击城市查看自动匹配的群，点击数字可快速复制群号。
             </p>
             <p class="card-body">
              API 来自 EnlDM，基于 CC-BY 4.0 发布
@@ -213,11 +213,14 @@
         </button>
       </section>
 
-      <section id="selectedCard" class="md3-card" aria-label="已选择省份">
+      <section id="selectedCard" class="md3-card" aria-label="群聊详情">
         <md-elevation></md-elevation>
         <div id="mobileSheetActions" class="mobile-sheet-actions" role="group" aria-label="地图快捷操作"></div>
         <div class="selected-card-content">
-          <h2 id="selectedTitle" class="card-title">全国邦群数据</h2>
+          <div class="detail-heading">
+            <h2 id="selectedTitle" class="card-title">全国邦群数据</h2>
+            <button id="showProvinceBtn" type="button" hidden></button>
+          </div>
           <p id="selectedProvince" class="card-value">加载中...</p>
           <p id="selectedMeta" class="card-body">正在获取最新数据</p>
           <div id="listTools" class="list-tools">
@@ -225,7 +228,7 @@
               <md-filter-chip id="globalSearchBtn" label="全局搜索" title="切换全局搜索">
                 <md-icon slot="icon">public</md-icon>
               </md-filter-chip>
-              <md-outlined-text-field id="searchInput" class="md3-search-field" type="search" label="搜索群名 / 群号" placeholder="输入关键词">
+              <md-outlined-text-field id="searchInput" class="md3-search-field" type="search" label="群名/群号/城市" placeholder="输入关键词">
                 <md-icon slot="leading-icon">search</md-icon>
               </md-outlined-text-field>
             </div>
@@ -356,8 +359,9 @@
     </footer>
 
     <script defer src="https://cdn.jsdmirror.com/npm/d3@7.9.0/dist/d3.min.js"></script>
-    <script defer src="./china.min.js"></script>
-    <script defer src="./app.js?v=map-layers-1"></script>
+    <script defer src="./map-data.js"></script>
+    <script defer src="./city-matcher.js"></script>
+    <script defer src="./app.js?v=city-zoom-1"></script>
     <script defer src="./calendar.js"></script>
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "78b2b1119eac4ef7b65a6197c9436394"}'></script>
   </body>

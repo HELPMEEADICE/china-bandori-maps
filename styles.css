@@ -182,6 +182,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  /* 缩放由 D3 管理，避免浏览器自动滚动时地图和气泡错位。 */
+  overflow: clip;
   touch-action: none;
 }
 
@@ -202,7 +204,7 @@ body {
   transform-origin: 0 0;
 }
 
-#mapScale.cached .province:not(:hover):not(.selected) {
+#mapScale.cached:not(.city-mode) .province:not(:hover):not(.selected) {
   fill: transparent !important;
   stroke: transparent;
 }
@@ -220,7 +222,7 @@ body {
   will-change: transform;
 }
 
-#mapViewport.interacting :is(.province, .count-badge circle) {
+#mapViewport.interacting :is(.province, .city, .count-badge circle) {
   transition: none;
 }
 
@@ -249,6 +251,80 @@ body {
   fill: var(--md-sys-color-primary) !important;
   stroke: var(--md-sys-color-surface-container-lowest);
   stroke-width: 1.8;
+}
+
+.map-inset {
+  pointer-events: none;
+  fill: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.map-inset rect {
+  fill: none;
+  stroke: var(--md-sys-color-outline-variant);
+}
+
+#mapScale:not(.city-mode) :is(.city-layer, .city-labels),
+#mapScale.city-mode :is(canvas, .count-layer) {
+  display: none;
+}
+
+/* 市级视图复用省份路径绘制外框，不拦截对下层城市的点击。 */
+#mapScale.city-mode .province {
+  fill: none !important;
+  stroke: var(--md-sys-color-surface-container-lowest);
+  stroke-width: calc(2.3 * var(--city-stroke));
+  pointer-events: none;
+  transition: none;
+}
+
+#mapScale.city-mode .province.selected {
+  stroke: var(--md-sys-color-primary);
+}
+
+.city {
+  fill: color-mix(in srgb, var(--pink-1) 48%, var(--md-sys-color-surface-container-lowest));
+  stroke: var(--md-sys-color-surface-container-lowest);
+  stroke-width: var(--city-stroke);
+  cursor: pointer;
+  transition: fill 160ms ease;
+}
+
+.city.has-groups {
+  fill: var(--pink-1);
+}
+
+.city:hover {
+  fill: var(--pink-2);
+}
+
+.city.selected {
+  fill: var(--pink-4);
+}
+
+.city-marker {
+  transform: scale(var(--label-scale));
+}
+
+.city-labels line {
+  pointer-events: none;
+  stroke: var(--md-sys-color-primary);
+  stroke-width: var(--city-stroke);
+}
+
+.city-name {
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: var(--md-sys-color-surface-container-lowest);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  fill: var(--md-sys-color-on-surface);
+  cursor: pointer;
+  user-select: none;
 }
 
 /* ================== 全局 UI 组件 ================== */
@@ -575,6 +651,35 @@ body {
   transition: height 460ms var(--ease-spring);
 }
 
+.detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.detail-heading .card-title {
+  margin: 0;
+}
+
+#showProvinceBtn, .bubble-details {
+  flex: none;
+  cursor: pointer;
+  color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  border: none;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#showProvinceBtn:hover, .bubble-details:hover {
+  color: var(--md-sys-color-on-primary-container);
+}
+
 .mobile-sheet-handle {
   display: none;
 }
@@ -665,6 +770,7 @@ body {
 .md3-search-field {
   flex: 1;
   min-width: 0;
+  --md-outlined-text-field-label-text-size: 14px;
   --md-outlined-text-field-container-shape: 12px;
   --md-outlined-text-field-top-space: 10px;
   --md-outlined-text-field-bottom-space: 10px;
@@ -885,6 +991,10 @@ body {
 }
 
 .map-bubble-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin: 0 0 8px;
   font-size: 14px;
   font-weight: 700;
