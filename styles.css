@@ -206,6 +206,7 @@ body {
 }
 
 #mapViewport {
+  position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -217,6 +218,7 @@ body {
 #mapPan, #mapScale {
   width: 100%;
   height: 100%;
+  will-change: transform;
 }
 
 #mapScale {
@@ -236,6 +238,11 @@ body {
   stroke: transparent;
 }
 
+#mapViewport.interacting #mapScale.cached:not(.city-mode) .province:hover:not(.selected) {
+  fill: transparent !important;
+  stroke: transparent;
+}
+
 #mapSvg {
   position: relative;
   display: block;
@@ -243,10 +250,6 @@ body {
   height: 100%;
   overflow: visible;
   -webkit-tap-highlight-color: transparent;
-}
-
-#mapViewport.scaling #mapScale {
-  will-change: transform;
 }
 
 #mapViewport.interacting :is(.province, .count-badge circle) {
@@ -265,6 +268,7 @@ body {
   fill: var(--pink-1) !important;
   stroke: var(--md-sys-color-surface-container-lowest);
   stroke-width: 1.1;
+  paint-order: stroke fill;
   cursor: pointer;
   transition: fill 0.2s ease, stroke-width 0.2s ease;
   outline: none !important;
@@ -292,28 +296,43 @@ body {
   stroke: var(--md-sys-color-outline-variant);
 }
 
-/* 保留省级布局，切换层级时无需销毁和重建 SVG。 */
-#mapScale.city-mode.city-covered .province-cache,
-#mapScale.city-mode #mapSvg > g,
-#mapScale:not(.city-mode) .city-layer {
+/* 保留省级布局，切换层级时无需销毁和重建 SVG。市级画布独立置于视口层，避免嵌套高倍率缩放矩阵。 */
+#mapViewport.city-mode.city-covered #mapPan,
+#mapViewport.city-mode #mapSvg > g,
+#mapViewport:not(.city-mode) canvas.city-layer,
+#mapViewport:not(.city-mode) .city-hover-layer {
   visibility: hidden;
 }
 
-#mapScale.city-mode:not(.city-covered) .province-cache:first-child {
+#mapViewport.city-mode:not(.city-covered) .province-cache:first-child {
   opacity: 1 !important;
 }
 
-#mapScale.city-mode #mapSvg {
+#mapViewport.city-mode #mapSvg {
   pointer-events: none;
 }
 
-#mapScale.city-mode .map-inset {
-  visibility: visible;
-}
-
-#mapScale canvas.city-layer {
+#mapViewport canvas.city-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
   color: color-mix(in srgb, var(--pink-1) 48%, var(--md-sys-color-surface-container-lowest));
   pointer-events: auto;
+}
+
+#mapViewport:not(.city-mode) canvas.city-layer {
+  pointer-events: none;
+}
+
+.city-hover-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 
 .city-hover {
