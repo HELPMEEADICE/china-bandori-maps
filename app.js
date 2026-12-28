@@ -311,6 +311,18 @@ function parentRegion(region) {
   if (region?.province) return provinces.get(region.province);
 }
 
+function syncToggleButtonState(btn, active) {
+  if (!btn) return;
+  const pressed = String(Boolean(active));
+  btn.classList.toggle('active', Boolean(active));
+  if (btn.matches(':defined')) {
+    btn.ariaPressed = pressed;
+    btn.shadowRoot?.querySelector('button')?.setAttribute('aria-pressed', pressed);
+  } else {
+    btn.setAttribute('aria-pressed', pressed);
+  }
+}
+
 function selectRegion(region, globalSearch = false) {
   if ((region?.id || globalSearch) && !citySupportReady) ensureCitySupport();
   hideMapBubble();
@@ -322,14 +334,8 @@ function selectRegion(region, globalSearch = false) {
   search.selected = globalSearch;
   search.classList.toggle('active', globalSearch);
   search.setAttribute('aria-pressed', String(globalSearch));
-  const overseasActive = region?.name === '海外';
-  const nonRegionalActive = region?.name === '非地区';
-  const overseasBtn = document.getElementById('overseasToggleBtn');
-  const nonRegionalBtn = document.getElementById('nonRegionalToggleBtn');
-  overseasBtn.classList.toggle('active', overseasActive);
-  overseasBtn.setAttribute('aria-pressed', String(overseasActive));
-  nonRegionalBtn.classList.toggle('active', nonRegionalActive);
-  nonRegionalBtn.setAttribute('aria-pressed', String(nonRegionalActive));
+  syncToggleButtonState(document.getElementById('overseasToggleBtn'), region?.name === '海外');
+  syncToggleButtonState(document.getElementById('nonRegionalToggleBtn'), region?.name === '非地区');
   const back = document.getElementById('showProvinceBtn');
   const parent = parentRegion(region);
   back.hidden = !parent;
@@ -1743,6 +1749,10 @@ function bindAllStaticEvents() {
   });
 
   // 4. 海外与非地区切换、活动日历按需加载
+  customElements?.whenDefined?.('md-filled-tonal-button').then(() => {
+    syncToggleButtonState(document.getElementById('overseasToggleBtn'), State.selectedRegion?.name === '海外');
+    syncToggleButtonState(document.getElementById('nonRegionalToggleBtn'), State.selectedRegion?.name === '非地区');
+  });
   document.getElementById('overseasToggleBtn')?.addEventListener('click', () => {
     if (State.selectedRegion?.name === '海外') updateSummaryUI(State.currentDataSource);
     else selectRegion({ name: '海外' });

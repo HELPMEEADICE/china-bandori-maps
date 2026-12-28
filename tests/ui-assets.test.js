@@ -85,3 +85,24 @@ test('AI 智能体可检测性文件与无障碍角色配置有效', () => {
   assert.match(app, /attr\('class', 'count-badge'\)[\s\S]*?\.attr\('role', 'button'\)[\s\S]*?\.attr\('aria-label'/);
   assert.match(app, /canvas\.setAttribute\('role', 'img'\);\s*canvas\.setAttribute\('aria-label'/);
 });
+
+test('全站按钮符合 MD3E 规范：形状形变、连接按钮组、气泡与日历控件统一', () => {
+  const css = read('styles.css');
+  const app = read('app.js');
+  const calendar = read('calendar.js');
+
+  assert.match(css, /@property\s+--md3e-shape-start-start/);
+  assert.match(css, /--md-sys-motion-spring-fast-spatial:/);
+  assert.match(css, /md-icon-button:not\(:defined\)/);
+  assert.match(css, /:is\(md-filled-button,\s*md-filled-tonal-button,\s*md-outlined-button,\s*md-icon-button\):active:not\(\[disabled\]\)/);
+
+  assert.match(html, /class="md3e-connected-group"[\s\S]*?id="zoomInBtn"[\s\S]*?id="zoomOutBtn"/);
+  assert.match(html, /id="overseasToggleBtn"[^>]*aria-pressed="false"/);
+  assert.match(html, /id="nonRegionalToggleBtn"[^>]*aria-pressed="false"/);
+  assert.match(html, /id="icon-arrow-back"[^>]*viewBox="0 -960 960 960"/);
+
+  assert.match(app, /<md-filled-tonal-button[^>]*class="bubble-details md3e-btn-xs"/);
+  assert.doesNotMatch(app, /<button[^>]*class="bubble-details"/);
+  assert.match(calendar, /class="calendar-cell[^"]*"[^>]*aria-pressed=[\s\S]*?<md-ripple><\/md-ripple>[\s\S]*?<md-focus-ring><\/md-focus-ring>/);
+  assert.match(calendar, /class="calendar-event-item[^"]*"[\s\S]*?<md-ripple><\/md-ripple>[\s\S]*?<md-focus-ring><\/md-focus-ring>/);
+});

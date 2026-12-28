@@ -101,14 +101,41 @@ async function checkDesktop() {
   await page.waitForSelector('#badgeBubble.open .map-bubble-item');
   const twCopy = await page.locator('#badgeBubble .map-bubble-item').first().getAttribute('data-copy');
   assert.match(decodeURIComponent(twCopy || ''), /^https:\/\/discord\.gg\//, '气泡应提取并支持复制链接群');
+  await page.waitForFunction(() => customElements.get('md-filled-tonal-button') && customElements.get('md-outlined-button') && customElements.get('md-icon-button'));
+  const md3eMetrics = await page.evaluate(() => {
+    const bubbleBtn = document.querySelector('#badgeBubble md-filled-tonal-button.bubble-details');
+    const zoomIn = document.querySelector('#zoomInBtn');
+    const zoomOut = document.querySelector('#zoomOutBtn');
+    const radius = el => {
+      const s = getComputedStyle(el);
+      return [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius];
+    };
+    return {
+      bubbleH: bubbleBtn ? bubbleBtn.offsetHeight : 0,
+      bubbleTouchH: bubbleBtn?.shadowRoot?.querySelector('.touch') ? bubbleBtn.shadowRoot.querySelector('.touch').offsetHeight : 0,
+      zoomInRadii: zoomIn ? radius(zoomIn) : [],
+      zoomOutRadii: zoomOut ? radius(zoomOut) : [],
+    };
+  });
+  assert.equal(md3eMetrics.bubbleH, 32, '气泡详情按钮应为 MD3E XS 32px 高度');
+  assert.ok(md3eMetrics.bubbleTouchH >= 48, '气泡详情按钮触控热区应不小于 48px');
+  assert.deepEqual(md3eMetrics.zoomInRadii, ['20px', '8px', '8px', '20px'], '放大按钮应符合 MD3E 连接按钮组左侧圆角');
+  assert.deepEqual(md3eMetrics.zoomOutRadii, ['8px', '20px', '20px', '8px'], '缩小按钮应符合 MD3E 连接按钮组右侧圆角');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('badgeBubble').classList.contains('open'));
   await page.locator('#overseasToggleBtn').click();
   assert.equal(await page.evaluate(() => State.selectedRegion?.name), '海外');
+  assert.equal(await page.evaluate(() => document.getElementById('overseasToggleBtn').shadowRoot.querySelector('button').getAttribute('aria-pressed')), 'true');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('overseasToggleBtn')).borderTopLeftRadius === '12px');
   await page.locator('#overseasToggleBtn').click();
   assert.equal(await page.evaluate(() => State.selectedRegion), null, '再次点击国外按钮应切回全国汇总');
+  assert.equal(await page.evaluate(() => document.getElementById('overseasToggleBtn').shadowRoot.querySelector('button').getAttribute('aria-pressed')), 'false');
   await page.locator('#calendarToggleBtn').click();
   await page.waitForSelector('#calendarModal[open] .calendar-cell[data-date]');
+  assert.equal(await page.evaluate(() => {
+    const cell = document.querySelector('#calendarGrid .calendar-cell[data-date]');
+    return Boolean(cell?.querySelector('md-ripple') && cell?.querySelector('md-focus-ring') && cell?.hasAttribute('aria-pressed'));
+  }), true, '日历日期按钮应包含 Material 涟漪、焦点环与 aria-pressed');
   await page.locator('#calendarModalClose').click();
   await page.locator('#calendarModal').waitFor({ state: 'hidden' });
   await page.locator('#searchInput input').fill('四川');
