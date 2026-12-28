@@ -179,22 +179,31 @@ function paintCityFrame(ctx, model, frame) {
       ctx.stroke(path);
     }
   }
-  ctx.lineWidth = 2.875 / k;
-  for (const province of borders) {
-    if (!inView(province)) continue;
+  function strokeProvince(province) {
     if (province.id === 'han') {
       // 仅对海南本岛区域绘制粗省界，保留南海插图内的岛礁清晰度。
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 848, 700);
       ctx.clip();
-      ctx.strokeStyle = province.id === selectedId ? colors.primary : colors.border;
       ctx.stroke(regionPath(province));
       ctx.restore();
-      continue;
+    } else {
+      ctx.stroke(regionPath(province));
     }
-    ctx.strokeStyle = province.id === selectedId ? colors.primary : colors.border;
-    ctx.stroke(regionPath(province));
+  }
+  // 相邻省份共用边界。最后再描选中省份，避免后画的普通边界盖住部分高亮。
+  ctx.lineWidth = 2.875 / k;
+  ctx.strokeStyle = colors.border;
+  let selectedProvince;
+  for (const province of borders) {
+    if (!inView(province)) continue;
+    if (province.id === selectedId) selectedProvince = province;
+    else strokeProvince(province);
+  }
+  if (selectedProvince) {
+    ctx.strokeStyle = colors.primary;
+    strokeProvince(selectedProvince);
   }
   ctx.setTransform(density, 0, 0, density, 0, 0);
   const layout = layoutCityMarkers(markers, transform, pad, w, h, level);

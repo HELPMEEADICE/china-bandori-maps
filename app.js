@@ -1070,7 +1070,7 @@ function createCityLayer(viewport, width, height, fitScale, onUncovered) {
   if (State.districtData.size) setDistricts();
   if (bitmap) {
     try {
-      worker = new Worker('./city-renderer.js?v=6');
+      worker = new Worker('./city-renderer.js?v=7');
       worker.onmessage = ({ data }) => {
         if (data.fontReady) return redrawLabels();
         const frame = pending, next = queued;
@@ -1604,7 +1604,7 @@ function ensureCitySupport() {
     loadScriptOnce('./cities-data.js?v=2'),
     loadScriptOnce('./locations.js?v=1'),
     loadScriptOnce('./city-matcher.js?v=5'),
-    loadScriptOnce('./city-renderer.js?v=6'),
+    loadScriptOnce('./city-renderer.js?v=7'),
   ]).then(() => {
     subdivided = new Set(BandoriMap.cities.map(c => c.province));
     matchCity = CityMatcher.create(BandoriMap.cities);

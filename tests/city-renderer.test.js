@@ -2,6 +2,39 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, computeCityCanvasTransform } = require('../city-renderer.js');
 const { provinces, cities, districts } = require('../map-data.js');
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
+
+test('所有省级区域的选中线均覆盖共享省界，且保留海南插图裁剪', () => {
+  const sandbox = { Path2D: class { constructor(d) { this.d = d; } } };
+  runInNewContext(readFileSync(require.resolve('../city-renderer.js'), 'utf8'), sandbox);
+  const strokes = [];
+  let clipped = false;
+  const ctx = {
+    canvas: { width: 960, height: 700 },
+    resetTransform() {}, clearRect() {}, setTransform() {}, beginPath() {}, fillText() {},
+    save() {}, rect() {}, clip() { clipped = true; }, restore() { clipped = false; },
+    stroke(path) {
+      if (path) strokes.push({ d: path.d, color: this.strokeStyle, clipped });
+    }
+  };
+  const model = {
+    regions: [], markers: [], borders: provinces, districts: new Map(), pad: 0, w: 960, h: 700, density: 1
+  };
+  for (const province of provinces) {
+    strokes.length = 0;
+    sandbox.paintCityFrame(ctx, model, {
+      transform: { x: 0, y: 0, k: 1 }, colors: { border: 'base', primary: 'highlight' },
+      selectedId: province.id, level: 2
+    });
+    assert.equal(strokes.length, provinces.length);
+    assert.ok(strokes.slice(0, -1).every(s => s.color === 'base'));
+    assert.deepEqual(strokes.at(-1), {
+      d: province.d, color: 'highlight', clipped: province.id === 'han'
+    }, province.name);
+    assert.equal(clipped, false);
+  }
+});
 
 test('区县分包、区划名称、外接范围和标注一一对应', () => {
   const ids = new Set([...provinces, ...cities].map(r => r.id));
