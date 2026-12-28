@@ -834,7 +834,7 @@ function drawBadge(layer, region, x = region.x, y = region.y) {
 }
 
 // 独立屏幕空间 GPU 合成层：直接随手势 translate3d + 小倍率 scale，避免嵌套 48x SVG 合成层。
-function createCityLayer(svgEl, viewport, width, height, fitScale) {
+function createCityLayer(svgEl, viewport, width, height, fitScale, onUncovered) {
   const layer = svgEl.parentElement;
   const viewportNode = viewport.node();
   viewportNode.querySelectorAll('canvas.city-layer, svg.city-hover-layer').forEach(el => el.remove());
@@ -846,6 +846,9 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
   const draftDensity = Math.min(density, 1);
   canvas.width = Math.ceil(w * density);
   canvas.height = Math.ceil(h * density);
+  // 固定画布的 CSS 逻辑尺寸，避免 transferFromImageBitmap 切换草稿/高清位图时倍率跳变。
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
   canvas.className = 'city-layer';
   canvas.setAttribute('aria-label', '点击城市或区县查看群聊，点击数字预览群聊');
   viewportNode.append(canvas);
@@ -944,15 +947,15 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
 
   function syncTransform(transform) {
     if (!cached) return false;
-    const prev = cached.transform;
     const d0 = cached.density || density;
-    const ratio = transform.k / prev.k;
-    const tx = transform.x - (prev.x + pad) * ratio;
-    const ty = transform.y - (prev.y + pad) * ratio;
-    canvas.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${ratio / d0})`;
+    const { tx, ty, sx, sy } = computeCityCanvasTransform(
+      cached.transform, transform, pad, w, h, d0, cached.pixelWidth, cached.pixelHeight
+    );
+    canvas.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sx}, ${sy})`;
     const covered = covers(transform, 0);
     viewportNode.classList.toggle('city-covered', covered);
     layer.classList.toggle('city-covered', covered);
+    if (!covered) onUncovered?.(transform);
     return covered;
   }
 
@@ -980,12 +983,16 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
       }
     }
     const renderDensity = settled ? density : draftDensity;
-    const frame = { transform, colors, selectedId, level, density: renderDensity };
+    const frame = {
+      transform, colors, selectedId, level, density: renderDensity,
+      pixelWidth: Math.ceil(w * renderDensity),
+      pixelHeight: Math.ceil(h * renderDensity)
+    };
     if (worker) {
       pending = frame;
       worker.postMessage(frame);
     } else {
-      const targetW = Math.ceil(w * renderDensity), targetH = Math.ceil(h * renderDensity);
+      const targetW = frame.pixelWidth, targetH = frame.pixelHeight;
       if (ctx.canvas.width !== targetW) ctx.canvas.width = targetW;
       if (ctx.canvas.height !== targetH) ctx.canvas.height = targetH;
       const markers = paintCityFrame(ctx, model, frame);
@@ -1036,7 +1043,7 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
   if (State.districts.length) setDistricts(false);
   if (bitmap) {
     try {
-      worker = new Worker('./city-renderer.js?v=4');
+      worker = new Worker('./city-renderer.js?v=5');
       worker.onmessage = ({ data }) => {
         if (data.fontReady) return redrawLabels();
         const frame = pending, next = queued;
@@ -1046,6 +1053,8 @@ function createCityLayer(svgEl, viewport, width, height, fitScale) {
             (next && frame.level !== districtLevel(next.transform))) {
           data.bitmap.close();
         } else {
+          frame.pixelWidth = data.bitmap.width;
+          frame.pixelHeight = data.bitmap.height;
           bitmap.transferFromImageBitmap(data.bitmap);
           present(frame, data.layout);
         }
@@ -1264,18 +1273,22 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
     isAnimating = false;
   }
 
+  function syncBaseLayers(transform) {
+    const { x, y, k } = transform;
+    panLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    if (k !== lastScale) {
+      scaleLayer.style.transform = `translateZ(0) scale(${k})`;
+      lastScale = k;
+    }
+  }
+
   function paint() {
     frame = 0;
     const transform = d3.zoomTransform(node);
-    const { x, y, k } = transform;
     const cityCovered = updateLevel(transform, false);
     // 市级画布已完全覆盖视口时跳过隐藏 SVG 层的 CSS 矩阵更新，降低合成开销。
     if (!cityCovered) {
-      panLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-      if (k !== lastScale) {
-        scaleLayer.style.transform = `translateZ(0) scale(${k})`;
-        lastScale = k;
-      }
+      syncBaseLayers(transform);
       if (!node.classList.contains('city-mode')) cache?.preview(transform);
     }
     const bubble = State.activeBubbleState;
@@ -1315,11 +1328,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
       node.classList.remove('interacting', 'scaling');
       const cityCovered = updateLevel(transform, true);
       if (!cityCovered && !node.classList.contains('city-mode')) {
-        panLayer.style.transform = `translate3d(${transform.x}px, ${transform.y}px, 0)`;
-        if (transform.k !== lastScale) {
-          scaleLayer.style.transform = `translateZ(0) scale(${transform.k})`;
-          lastScale = transform.k;
-        }
+        syncBaseLayers(transform);
         cache?.update(transform);
       }
     });
@@ -1327,11 +1336,12 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
   function animateTo(target, duration = 180) {
     cancelZoomAnim();
     const start = d3.zoomTransform(node);
+    const constrainedTarget = zoom.constrain()(target, [[0, 0], [width, visibleHeight]], zoom.translateExtent());
     const startTime = performance.now();
     const cx = width / 2, cy = visibleHeight / 2;
     const startCenter = start.invert([cx, cy]);
-    const targetCenter = target.invert([cx, cy]);
-    const logRatio = Math.log(target.k / start.k);
+    const targetCenter = constrainedTarget.invert([cx, cy]);
+    const logRatio = Math.log(constrainedTarget.k / start.k);
     node.classList.add('interacting', 'scaling');
     const step = (now) => {
       const t = Math.min(1, (now - startTime) / duration);
@@ -1341,7 +1351,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
       const my = startCenter[1] + (targetCenter[1] - startCenter[1]) * ease;
       const next = t < 1
         ? d3.zoomIdentity.translate(cx - mx * nextK, cy - my * nextK).scale(nextK)
-        : target;
+        : constrainedTarget;
       isAnimating = t < 1;
       viewport.call(zoom.transform, next);
       if (t < 1) {
@@ -1356,6 +1366,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
 
   zoom.animateTo = animateTo;
   zoom.cancelAnim = cancelZoomAnim;
+  zoom.syncBaseLayers = syncBaseLayers;
 
   viewport.call(zoom).on('dblclick.zoom', null);
   return zoom;
@@ -1412,9 +1423,10 @@ function renderChinaMap() {
   viewportNode.classList.remove('city-mode', 'city-covered', 'district-mode');
   provincePaths.classed('selected', d => d === lastSelection);
 
+  let zoom;
   function ensureCityLayer() {
     if (!cache || cityLayer || !citySupportReady) return;
-    cityLayer = createCityLayer(svgEl, viewport, w, h, fitScale);
+    cityLayer = createCityLayer(svgEl, viewport, w, h, fitScale, t => zoom?.syncBaseLayers?.(t));
   }
 
   function highlight() {
@@ -1465,7 +1477,7 @@ function renderChinaMap() {
     return false;
   }
 
-  const zoom = bindMapZoom(viewport, svgEl, fitScale, w, h, visibleHeight, offsetX, offsetY, cache, updateLevel);
+  zoom = bindMapZoom(viewport, svgEl, fitScale, w, h, visibleHeight, offsetX, offsetY, cache, updateLevel);
   zoom.on('start.hover', () => cityLayer?.clearHover());
   const refreshColors = () => {
     cache?.refresh();
@@ -1604,7 +1616,7 @@ function ensureCitySupport() {
     loadScriptOnce('./cities-data.js?v=1'),
     loadScriptOnce('./locations.js?v=1'),
     loadScriptOnce('./city-matcher.js?v=5'),
-    loadScriptOnce('./city-renderer.js?v=4'),
+    loadScriptOnce('./city-renderer.js?v=5'),
   ]).then(() => {
     subdivided = new Set(BandoriMap.cities.map(c => c.province));
     matchCity = CityMatcher.create(BandoriMap.cities);

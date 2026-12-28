@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { intersects, layoutCityMarkers, hitCityMarker, districtsVisible } = require('../city-renderer.js');
+const { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, computeCityCanvasTransform } = require('../city-renderer.js');
 const { provinces, cities, districts } = require('../map-data.js');
 
 test('区县分包、区划名称、外接范围和标注一一对应', () => {
@@ -63,4 +63,28 @@ test('放大后分开相邻标注，无群城市可点地名，大群数徽标�
   assert.deepEqual(hitCityMarker(layout, 70, 50), { id: 'a', badge: a });
   assert.deepEqual(hitCityMarker(layout, 70, 73), { id: 'a' });
   assert.deepEqual(hitCityMarker(layout, 100, 50), { id: 'b' });
+});
+
+test('市级画布在草稿帧与高清帧及各类 DPR 下缩放映射严格对齐无抽动', () => {
+  const pad = 175;
+  const w = 1322, h = 1283;
+  const cached = { x: -420.5, y: -310.25, k: 4.2 };
+  const current = { x: -612.8, y: -488.6, k: 5.75 };
+  const mapPoints = [[0, 0], [480, 350], [898, 682], [213.4, 512.7]];
+
+  for (const d of [0.8, 1, 1.25, 1.5, 1.75, 2]) {
+    const bw = Math.ceil(w * d);
+    const bh = Math.ceil(h * d);
+    const { tx, ty, sx, sy } = computeCityCanvasTransform(cached, current, pad, w, h, d, bw, bh);
+    for (const [mx, my] of mapPoints) {
+      // paintCityFrame 将地图点 (mx, my) 绘制在位图像素 ((mx*k0 + x0 + pad)*d, (my*k0 + y0 + pad)*d)
+      const bx = (mx * cached.k + cached.x + pad) * d;
+      const by = (my * cached.k + cached.y + pad) * d;
+      // 固定 CSS 逻辑盒 w*h 将位图像素线性映射到本地 CSS 坐标，再应用 translate3d + scale(sx, sy)
+      const screenX = tx + (bx * (w / bw)) * sx;
+      const screenY = ty + (by * (h / bh)) * sy;
+      assert.ok(Math.abs(screenX - (current.x + mx * current.k)) < 1e-9, `DPR=${d} X 偏差`);
+      assert.ok(Math.abs(screenY - (current.y + my * current.k)) < 1e-9, `DPR=${d} Y 偏差`);
+    }
+  }
 });

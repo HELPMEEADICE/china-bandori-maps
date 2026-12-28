@@ -194,8 +194,21 @@ function paintCityFrame(ctx, model, frame) {
   return layout;
 }
 
+// 根据当前缓存帧的像素密度和实际位图尺寸，计算在固定逻辑尺寸 CSS 盒子上的精确屏幕变换。
+// 这样无论渲染草稿帧 (draftDensity) 还是高清帧 (density)，同一地图点在屏幕上的位置始终严格一致。
+function computeCityCanvasTransform(cachedTransform, currentTransform, pad, w, h, density, pixelWidth, pixelHeight) {
+  const bw = pixelWidth || Math.ceil(w * density);
+  const bh = pixelHeight || Math.ceil(h * density);
+  const ratio = currentTransform.k / cachedTransform.k;
+  const sx = ratio * (bw / (w * density));
+  const sy = ratio * (bh / (h * density));
+  const tx = currentTransform.x - (cachedTransform.x + pad) * ratio;
+  const ty = currentTransform.y - (cachedTransform.y + pad) * ratio;
+  return { tx, ty, sx, sy, ratio };
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { intersects, layoutCityMarkers, hitCityMarker, districtsVisible };
+  module.exports = { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, computeCityCanvasTransform };
 } else if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   // OffscreenCanvas 无法继承页面的 @font-face。先用系统字体绘制，字体就绪后再刷新。
   if (self.fonts && typeof FontFace !== 'undefined') {
