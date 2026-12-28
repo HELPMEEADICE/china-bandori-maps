@@ -20,13 +20,13 @@
     <meta name="format-detection" content="telephone=no,email=no,address=no" />
     <link rel="preconnect" href="https://mapapi.enldm.cyou" crossorigin />
     
-    <link rel="stylesheet" href="./styles.css?v=perf-8" />
+    <link rel="stylesheet" href="./styles.css?v=md3e-1" />
     <link rel="preload" as="font" type="font/woff2" href="./vendor/noto-sans-sc-ui.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="./vendor/roboto-latin.woff2" crossorigin />
     <script defer src="./group-data.js?v=2" fetchpriority="high"></script>
     <script defer src="./vendor/map-core.min.js?v=1" fetchpriority="high"></script>
     <script defer src="./provinces-data.js?v=3" fetchpriority="high"></script>
-    <script defer src="./app.js?v=perf-10" fetchpriority="high"></script>
+    <script defer src="./app.js?v=md3e-1" fetchpriority="high"></script>
     <script defer src="./vendor/map-ui.min.js?v=3" fetchpriority="low"></script>
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
     <link rel="dns-prefetch" href="https://count.getloli.com" />
@@ -84,7 +84,7 @@
   <body>
     <!-- Material Symbols and GitHub Octicons. See vendor/LICENSES.txt. -->
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <symbol id="icon-arrow-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.42-1.41L7.83 13H20z"/></symbol>
+      <symbol id="icon-arrow-back" viewBox="0 -960 960 960"><path d="M274-450l248 248-42 42-320-320 320-320 42 42-248 248h526v60H274Z"/></symbol>
       <symbol id="icon-chevron-left" viewBox="0 -960 960 960"><path d="M561-240 320-481l241-241 43 43-198 198 198 198-43 43Z"/></symbol>
       <symbol id="icon-github" viewBox="0 0 16 16"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"></path></symbol>
       <symbol id="icon-forum" viewBox="0 -960 960 960"><path d="M880-81 721-240H300q-24.75 0-42.37-17.63Q240-275.25 240-300v-80h440q24.75 0 42.38-17.63Q740-415.25 740-440v-280h80q24.75 0 42.38 17.62Q880-684.75 880-660v579ZM140-425l75-75h405v-320H140v395ZM80-280v-540q0-24.75 17.63-42.38Q115.25-880 140-880h480q24.75 0 42.38 17.62Q680-844.75 680-820v320q0 24.75-17.62 42.37Q644.75-440 620-440H240L80-280Zm60-220v-320 320Z"/></symbol>
@@ -122,7 +122,7 @@
           <div id="introCardContent" class="intro-card-content">
             <div class="intro-card-header">
               <h2 id="introTitle" class="card-title">全国邦群地图</h2>
-              <md-filled-tonal-button id="introCloseBtn" class="intro-action-btn" aria-label="收起介绍" aria-expanded="true">
+              <md-filled-tonal-button id="introCloseBtn" class="intro-action-btn md3e-btn-xs" type="button" aria-label="收起介绍" aria-expanded="true">
                 <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
                 收起
               </md-filled-tonal-button>
@@ -170,6 +170,8 @@
               <md-filled-tonal-button
                 id="feedbackModalBtn"
                 class="feedback-link"
+                type="button"
+                aria-haspopup="dialog"
               >
                 <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-forum"></use></svg>
                 反馈与杂谈邦群（宣）：1033517952
@@ -208,15 +210,15 @@
           <span class="mobile-sheet-bar"></span>
         </div>
         <div id="mobileSheetActions" class="map-actions" role="group" aria-label="地图快捷操作">
-          <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn">
+          <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn md3e-toggle-btn" type="button" aria-pressed="false">
             <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-flight"></use></svg>
             国外
           </md-filled-tonal-button>
-          <md-filled-tonal-button id="nonRegionalToggleBtn" class="side-toggle-btn">
+          <md-filled-tonal-button id="nonRegionalToggleBtn" class="side-toggle-btn md3e-toggle-btn" type="button" aria-pressed="false">
             <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-groups"></use></svg>
             非地区
           </md-filled-tonal-button>
-          <md-filled-tonal-button id="calendarToggleBtn" class="side-toggle-btn">
+          <md-filled-tonal-button id="calendarToggleBtn" class="side-toggle-btn" type="button" aria-haspopup="dialog">
             <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-calendar-month"></use></svg>
             活动日历
           </md-filled-tonal-button>
@@ -263,18 +265,20 @@
         <md-elevation></md-elevation>
         <h2 class="card-title">地图控件</h2>
         <div class="control-row">
-          <md-filled-button id="zoomInBtn">
-            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-zoom-in"></use></svg>
-            放大
-          </md-filled-button>
-          <md-filled-button id="zoomOutBtn">
-            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-zoom-out"></use></svg>
-            缩小
-          </md-filled-button>
-          <md-filled-tonal-button id="resetViewBtn">
+          <div class="md3e-connected-group" role="group" aria-label="地图缩放">
+            <md-filled-tonal-button id="zoomInBtn" class="md3e-connected-leading" type="button">
+              <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-zoom-in"></use></svg>
+              放大
+            </md-filled-tonal-button>
+            <md-filled-tonal-button id="zoomOutBtn" class="md3e-connected-trailing" type="button">
+              <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-zoom-out"></use></svg>
+              缩小
+            </md-filled-tonal-button>
+          </div>
+          <md-outlined-button id="resetViewBtn" type="button">
             <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-restart-alt"></use></svg>
             <span class="btn-label">重置</span>
-          </md-filled-tonal-button>
+          </md-outlined-button>
         </div>
       </section>
 
@@ -285,7 +289,7 @@
       <md-dialog id="feedbackModal" class="md3-dialog" aria-label="反馈群二维码">
         <div slot="headline" class="dialog-headline">
           <span>反馈与杂谈邦群</span>
-          <md-icon-button id="feedbackModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
+          <md-icon-button id="feedbackModalClose" type="button" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content">
           <img id="feedbackQrImg" data-src="./qrcode.webp" alt="反馈群二维码" class="feedback-modal-image" loading="lazy" />
@@ -305,7 +309,7 @@
       <md-dialog id="easterModal" class="md3-dialog" aria-label="彩蛋内容">
         <div slot="headline" class="dialog-headline">
           <span class="easter-title">ksm...我的ksm...</span>
-          <md-icon-button id="easterModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
+          <md-icon-button id="easterModalClose" type="button" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content">
           <p id="easterText" class="easter-text"></p>
@@ -315,11 +319,11 @@
       <md-dialog id="calendarModal" class="md3-dialog calendar-dialog" aria-label="活动日历">
         <div slot="headline" class="dialog-headline">
           <div class="calendar-header">
-            <md-icon-button id="calendarPrevBtn" aria-label="上个月"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></md-icon-button>
+            <md-icon-button id="calendarPrevBtn" type="button" aria-label="上个月"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></md-icon-button>
             <h3 id="calendarTitle" class="calendar-title">活动日历</h3>
-            <md-icon-button id="calendarNextBtn" aria-label="下个月"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></md-icon-button>
+            <md-icon-button id="calendarNextBtn" type="button" aria-label="下个月"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></md-icon-button>
           </div>
-          <md-icon-button id="calendarModalClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
+          <md-icon-button id="calendarModalClose" type="button" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content calendar-modal-scroll">
           <div id="calendarGrid" class="calendar-grid"></div>
@@ -330,7 +334,7 @@
       <md-dialog id="eventPosterModal" class="md3-dialog poster-dialog" aria-label="活动宣传图">
         <div slot="headline" class="dialog-headline">
           <span id="eventPosterTitle" class="event-poster-title">活动详情</span>
-          <md-icon-button id="eventPosterClose" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
+          <md-icon-button id="eventPosterClose" type="button" aria-label="关闭"><svg class="ui-icon" aria-hidden="true"><use href="#icon-close"></use></svg></md-icon-button>
         </div>
         <div slot="content" class="dialog-content event-poster-scroll">
           <img id="eventPosterImage" class="event-poster-image" alt="活动宣传图" loading="lazy" />
@@ -338,7 +342,7 @@
         </div>
       </md-dialog>
 
-      <md-filled-button id="refreshApiBtn" class="context-refresh-btn">
+      <md-filled-button id="refreshApiBtn" class="context-refresh-btn" type="button">
         <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
         <span class="btn-label">刷新数据</span>
       </md-filled-button>

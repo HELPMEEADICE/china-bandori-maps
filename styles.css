@@ -19,6 +19,30 @@
   font-display: swap;
 }
 
+@property --md3e-shape-start-start {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 20px;
+}
+
+@property --md3e-shape-start-end {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 20px;
+}
+
+@property --md3e-shape-end-end {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 20px;
+}
+
+@property --md3e-shape-end-start {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 20px;
+}
+
 :root {
   /* Material Design 3 System Color Tokens (Light - BanG Dream! Rose) */
   --md-sys-color-primary: #b32166;
@@ -59,7 +83,17 @@
   --pink-3: #ff66a6;
   --pink-4: #ff3b8d;
 
-  /* Motion */
+  /* Shape (MD3 Expressive) */
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-large-increased: 20px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* Motion (MD3 Expressive Springs) */
+  --md-sys-motion-spring-fast-spatial: cubic-bezier(0.38, 1.21, 0.22, 1);
+  --md-sys-motion-spring-fast-effects: cubic-bezier(0.31, 0.94, 0.34, 1);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   color-scheme: light;
@@ -164,9 +198,114 @@ body {
   pointer-events: none;
 }
 
+/* ================== MD3 Expressive 按钮统一规范 ================== */
+:is(md-filled-button, md-filled-tonal-button, md-outlined-button) {
+  --md3e-shape-start-start: 20px;
+  --md3e-shape-start-end: 20px;
+  --md3e-shape-end-end: 20px;
+  --md3e-shape-end-start: 20px;
+  transition: --md3e-shape-start-start 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-start-end 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-end-end 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-end-start 220ms var(--md-sys-motion-spring-fast-spatial);
+}
+
+md-filled-button {
+  --md-filled-button-container-height: 40px;
+  --md-filled-button-leading-space: 16px;
+  --md-filled-button-trailing-space: 16px;
+  --md-filled-button-with-leading-icon-leading-space: 16px;
+  --md-filled-button-with-leading-icon-trailing-space: 16px;
+  --md-filled-button-icon-size: 20px;
+  --md-filled-button-container-shape-start-start: var(--md3e-shape-start-start);
+  --md-filled-button-container-shape-start-end: var(--md3e-shape-start-end);
+  --md-filled-button-container-shape-end-end: var(--md3e-shape-end-end);
+  --md-filled-button-container-shape-end-start: var(--md3e-shape-end-start);
+}
+
+md-filled-tonal-button {
+  --md-filled-tonal-button-container-height: 40px;
+  --md-filled-tonal-button-leading-space: 16px;
+  --md-filled-tonal-button-trailing-space: 16px;
+  --md-filled-tonal-button-with-leading-icon-leading-space: 16px;
+  --md-filled-tonal-button-with-leading-icon-trailing-space: 16px;
+  --md-filled-tonal-button-icon-size: 20px;
+  --md-filled-tonal-button-container-shape-start-start: var(--md3e-shape-start-start);
+  --md-filled-tonal-button-container-shape-start-end: var(--md3e-shape-start-end);
+  --md-filled-tonal-button-container-shape-end-end: var(--md3e-shape-end-end);
+  --md-filled-tonal-button-container-shape-end-start: var(--md3e-shape-end-start);
+}
+
+md-outlined-button {
+  --md-outlined-button-container-height: 40px;
+  --md-outlined-button-leading-space: 16px;
+  --md-outlined-button-trailing-space: 16px;
+  --md-outlined-button-with-leading-icon-leading-space: 16px;
+  --md-outlined-button-with-leading-icon-trailing-space: 16px;
+  --md-outlined-button-icon-size: 20px;
+  --md-outlined-button-container-shape-start-start: var(--md3e-shape-start-start);
+  --md-outlined-button-container-shape-start-end: var(--md3e-shape-start-end);
+  --md-outlined-button-container-shape-end-end: var(--md3e-shape-end-end);
+  --md-outlined-button-container-shape-end-start: var(--md3e-shape-end-start);
+}
+
+md-icon-button {
+  --md3e-shape-start-start: 20px;
+  --md-icon-button-state-layer-shape: var(--md3e-shape-start-start);
+  transition: --md3e-shape-start-start 220ms var(--md-sys-motion-spring-fast-spatial);
+}
+
+.md3e-btn-xs {
+  --md3e-shape-start-start: 16px;
+  --md3e-shape-start-end: 16px;
+  --md3e-shape-end-end: 16px;
+  --md3e-shape-end-start: 16px;
+  --md-filled-tonal-button-container-height: 32px;
+  --md-filled-tonal-button-leading-space: 12px;
+  --md-filled-tonal-button-trailing-space: 12px;
+  --md-filled-tonal-button-with-leading-icon-leading-space: 12px;
+  --md-filled-tonal-button-with-leading-icon-trailing-space: 12px;
+  --md-filled-tonal-button-icon-size: 18px;
+}
+
+.md3e-connected-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.md3e-connected-leading {
+  --md3e-shape-start-start: 20px;
+  --md3e-shape-start-end: 8px;
+  --md3e-shape-end-end: 8px;
+  --md3e-shape-end-start: 20px;
+}
+
+.md3e-connected-trailing {
+  --md3e-shape-start-start: 8px;
+  --md3e-shape-start-end: 20px;
+  --md3e-shape-end-end: 20px;
+  --md3e-shape-end-start: 8px;
+}
+
+.md3e-toggle-btn.active {
+  --md3e-shape-start-start: 12px;
+  --md3e-shape-start-end: 12px;
+  --md3e-shape-end-end: 12px;
+  --md3e-shape-end-start: 12px;
+}
+
+:is(md-filled-button, md-filled-tonal-button, md-outlined-button, md-icon-button):active:not([disabled]) {
+  --md3e-shape-start-start: 8px;
+  --md3e-shape-start-end: 8px;
+  --md3e-shape-end-end: 8px;
+  --md3e-shape-end-start: 8px;
+}
+
 /* Material 组件升级前隐藏弹窗与菜单内容，按控件实际尺寸预留位置。 */
 md-dialog:not(:defined),
-md-outlined-select:not(:defined) > * {
+md-outlined-select:not(:defined) > *,
+md-icon-button[hidden]:not(:defined) {
   display: none;
 }
 
@@ -176,11 +315,24 @@ md-outlined-select:not(:defined) > * {
   justify-content: center;
   gap: 8px;
   height: 40px;
-  padding: 0 22px;
+  padding: 0 16px;
   font-size: 14px;
-  border-radius: 999px;
+  font-weight: 500;
+  border-radius: var(--md3e-shape-start-start) var(--md3e-shape-start-end) var(--md3e-shape-end-end) var(--md3e-shape-end-start);
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
+}
+
+md-icon-button:not(:defined) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 24px;
 }
 
 md-filled-button:not(:defined) {
@@ -192,6 +344,11 @@ md-filled-button:not(:defined) {
   outline: 1px solid var(--md-sys-color-outline);
   outline-offset: -1px;
   background: transparent;
+  color: var(--md-sys-color-primary);
+}
+
+md-filter-chip:not([selected]):not(:defined) {
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 md-switch:not(:defined) {
@@ -221,8 +378,8 @@ md-switch[selected]:not(:defined) {
 }
 
 md-switch[selected]:not(:defined)::before { width: 24px; height: 24px; }
-.intro-action-btn:not(:defined) { height: 32px; padding: 0 12px; }
-.side-toggle-btn:not(:defined) { padding: 0 4px; font-size: 13px; }
+.md3e-btn-xs:not(:defined) { height: 32px; padding: 0 12px; }
+.side-toggle-btn:not(:defined) { padding: 0 8px; font-size: 13px; }
 md-filter-chip:not(:defined) { height: 32px; padding: 0 16px; border-radius: 8px; }
 #globalSearchBtn:not(:defined) { padding: 0 14px; }
 md-filter-chip[selected]:not(:defined)::before { content: '✓'; }
@@ -585,12 +742,12 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 #introCard.collapsed:not(.intro-animating):hover {
-  transform: translateY(-1px);
   --md-elevation-level: 4;
 }
 
-#introCard.collapsed:not(.intro-animating):active {
-  transform: scale(0.96);
+#introCard.collapsed:not(.intro-animating):has(.intro-expand-btn:active) {
+  border-radius: 14px;
+  transition: border-radius 220ms var(--md-sys-motion-spring-fast-spatial);
 }
 
 #introCard.collapsed .intro-card-content {
@@ -641,10 +798,6 @@ md-outlined-select:not(:defined) { height: 56px; }
 
 .intro-action-btn {
   flex-shrink: 0;
-  --md-filled-tonal-button-container-height: 32px;
-  --md-filled-tonal-button-leading-space: 10px;
-  --md-filled-tonal-button-trailing-space: 14px;
-  --md-filled-tonal-button-icon-size: 18px;
 }
 
 .intro-expand-btn {
@@ -680,6 +833,12 @@ md-outlined-select:not(:defined) { height: 56px; }
   transition: opacity 110ms ease,
     transform 140ms ease,
     visibility 0ms linear 110ms;
+}
+
+.intro-expand-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
 }
 
 .intro-expand-btn:focus-visible {
@@ -755,6 +914,11 @@ md-outlined-select:not(:defined) { height: 56px; }
   flex: none;
   margin-inline-start: -8px;
   --md-icon-button-icon-color: var(--md-sys-color-on-surface);
+  --md-icon-button-hover-icon-color: var(--md-sys-color-on-surface);
+  --md-icon-button-focus-icon-color: var(--md-sys-color-on-surface);
+  --md-icon-button-pressed-icon-color: var(--md-sys-color-on-surface);
+  --md-icon-button-hover-state-layer-color: var(--md-sys-color-on-surface);
+  --md-icon-button-pressed-state-layer-color: var(--md-sys-color-on-surface);
 }
 
 #showProvinceBtn[hidden] {
@@ -802,6 +966,11 @@ md-outlined-select:not(:defined) { height: 56px; }
   --md-filled-tonal-button-hover-label-text-color: var(--md-sys-color-on-primary);
   --md-filled-tonal-button-focus-label-text-color: var(--md-sys-color-on-primary);
   --md-filled-tonal-button-pressed-label-text-color: var(--md-sys-color-on-primary);
+  --md-filled-tonal-button-hover-icon-color: var(--md-sys-color-on-primary);
+  --md-filled-tonal-button-focus-icon-color: var(--md-sys-color-on-primary);
+  --md-filled-tonal-button-pressed-icon-color: var(--md-sys-color-on-primary);
+  --md-filled-tonal-button-hover-state-layer-color: var(--md-sys-color-on-primary);
+  --md-filled-tonal-button-pressed-state-layer-color: var(--md-sys-color-on-primary);
 }
 
 .side-toggle-btn {
@@ -811,16 +980,16 @@ md-outlined-select:not(:defined) { height: 56px; }
   z-index: auto;
   min-width: 0;
   width: 100%;
-  --md-filled-tonal-button-with-leading-icon-leading-space: 8px;
-  --md-filled-tonal-button-with-leading-icon-trailing-space: 8px;
+  --md-filled-tonal-button-with-leading-icon-leading-space: 10px;
+  --md-filled-tonal-button-with-leading-icon-trailing-space: 10px;
   --md-filled-tonal-button-label-text-size: 13px;
-  --md-filled-tonal-button-icon-size: 16px;
+  --md-filled-tonal-button-icon-size: 18px;
 }
 
 .map-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
   margin-bottom: 10px;
 }
@@ -1442,13 +1611,21 @@ md-outlined-select:not(:defined) { height: 56px; }
 .context-refresh-btn {
   position: fixed;
   z-index: 80;
+  --md-filled-button-container-elevation: 3;
+  --md-filled-button-hover-container-elevation: 4;
+  --md-filled-button-focus-container-elevation: 3;
+  --md-filled-button-pressed-container-elevation: 3;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transform: translateY(8px) scale(0.9);
   transition: left 260ms var(--ease-spring), top 260ms var(--ease-spring),
     opacity 200ms var(--ease-spring), transform 240ms var(--ease-spring),
-    visibility 240ms step-end;
+    visibility 240ms step-end,
+    --md3e-shape-start-start 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-start-end 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-end-end 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-end-start 220ms var(--md-sys-motion-spring-fast-spatial);
 }
 
 .context-refresh-btn.show {
@@ -1457,7 +1634,11 @@ md-outlined-select:not(:defined) { height: 56px; }
   pointer-events: auto;
   transform: translateY(0) scale(1);
   transition: left 260ms var(--ease-spring), top 260ms var(--ease-spring),
-    opacity 180ms var(--ease-spring), transform 220ms var(--ease-spring), visibility 0ms;
+    opacity 180ms var(--ease-spring), transform 220ms var(--ease-spring), visibility 0ms,
+    --md3e-shape-start-start 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-start-end 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-end-end 220ms var(--md-sys-motion-spring-fast-spatial),
+    --md3e-shape-end-start 220ms var(--md-sys-motion-spring-fast-spatial);
 }
 
 .context-refresh-btn.instant-place {
@@ -1512,6 +1693,10 @@ md-outlined-select:not(:defined) { height: 56px; }
     width: 40px;
     height: 84px;
     border-radius: 20px;
+  }
+
+  #introCard.collapsed:not(.intro-animating):has(.intro-expand-btn:active) {
+    border-radius: 12px;
   }
 
   .intro-expand-btn {
@@ -1629,7 +1814,14 @@ md-outlined-select:not(:defined) { height: 56px; }
   #introCard,
   .intro-card-content,
   .intro-expand-btn,
-  .intro-expand-icon {
+  .intro-expand-icon,
+  md-filled-button,
+  md-filled-tonal-button,
+  md-outlined-button,
+  md-icon-button,
+  .copy-btn,
+  .calendar-cell,
+  .calendar-event-item {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
   }

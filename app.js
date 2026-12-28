@@ -322,8 +322,14 @@ function selectRegion(region, globalSearch = false) {
   search.selected = globalSearch;
   search.classList.toggle('active', globalSearch);
   search.setAttribute('aria-pressed', String(globalSearch));
-  document.getElementById('overseasToggleBtn').classList.toggle('active', region?.name === '海外');
-  document.getElementById('nonRegionalToggleBtn').classList.toggle('active', region?.name === '非地区');
+  const overseasActive = region?.name === '海外';
+  const nonRegionalActive = region?.name === '非地区';
+  const overseasBtn = document.getElementById('overseasToggleBtn');
+  const nonRegionalBtn = document.getElementById('nonRegionalToggleBtn');
+  overseasBtn.classList.toggle('active', overseasActive);
+  overseasBtn.setAttribute('aria-pressed', String(overseasActive));
+  nonRegionalBtn.classList.toggle('active', nonRegionalActive);
+  nonRegionalBtn.setAttribute('aria-pressed', String(nonRegionalActive));
   const back = document.getElementById('showProvinceBtn');
   const parent = parentRegion(region);
   back.hidden = !parent;
