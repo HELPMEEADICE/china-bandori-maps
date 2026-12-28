@@ -64,20 +64,24 @@ function mergeGroups(primary, extra) {
 
 async function resolveGroupRequests({ api, snapshot, extra }, publish, preview = true) {
   // 三份数据独立到达。快照只用于提前显示，不覆盖先到的在线数据。
-  let primary, author, online, lastRows;
+  let primary, author, online, lastSource;
   function update() {
-    if (!author || (!preview && !online)) return;
+    // 首屏有主数据就显示。手动刷新则等接口和补充数据都就绪，保留当前列表。
+    if (!preview && (!online || !author)) return;
     const rows = online?.length ? online : primary;
-    if (!rows || rows === lastRows || (!rows.length && !online)) return;
-    lastRows = rows;
+    if (!rows || (!rows.length && (!online || !author))) return;
     const source = [online?.length ? '在线 API' : primary?.length ? '本地快照' : '',
-      author.length ? '作者收集' : ''].filter(Boolean).join(' + ');
-    publish(mergeGroups(rows, author), source);
+      author?.length ? '作者收集' : ''].filter(Boolean).join(' + ');
+    // 每个请求只返回一次。迟到的快照或空补充数据不改变当前来源。
+    if (source === lastSource) return;
+    lastSource = source;
+    publish(mergeGroups(rows, author || []), source);
   }
+  // 先记录同一轮已完成的请求，再合并发布，避免初始资源已缓存时重复重绘。
   await Promise.all([
-    api.then(data => { online = data; update(); }),
-    snapshot.then(data => { primary = data; update(); }),
-    extra.then(data => { author = data; update(); })
+    api.then(data => { online = data; }).then(update),
+    snapshot.then(data => { primary = data; }).then(update),
+    extra.then(data => { author = data; }).then(update)
   ]);
 }
 
