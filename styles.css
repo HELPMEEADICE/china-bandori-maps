@@ -305,7 +305,8 @@ md-icon-button {
 /* Material 组件升级前隐藏弹窗与菜单内容，按控件实际尺寸预留位置。 */
 md-dialog:not(:defined),
 md-outlined-select:not(:defined) > *,
-md-icon-button[hidden]:not(:defined) {
+md-icon-button[hidden]:not(:defined),
+:is(md-ripple, md-focus-ring):not(:defined) {
   display: none;
 }
 
@@ -927,19 +928,6 @@ md-outlined-select:not(:defined) { height: 56px; }
 
 .bubble-details {
   flex: none;
-  cursor: pointer;
-  color: var(--md-sys-color-primary);
-  background: var(--md-sys-color-primary-container);
-  border: none;
-  border-radius: 999px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.bubble-details:hover {
-  color: var(--md-sys-color-on-primary-container);
 }
 
 .mobile-sheet-handle {
@@ -1164,14 +1152,23 @@ md-outlined-select:not(:defined) { height: 56px; }
 .copy-btn {
   flex-shrink: 0;
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 32px;
   border: 0;
-  border-radius: 999px;
-  padding: 6px 12px;
-  font: 500 12px/20px var(--md-ref-typeface-plain);
+  border-radius: 16px;
+  padding: 0 12px;
+  font: 500 0.875rem/20px var(--md-ref-typeface-plain);
   color: var(--md-sys-color-on-secondary-container);
   background: var(--md-sys-color-secondary-container);
   cursor: pointer;
-  transition: background-color 150ms ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-radius 220ms var(--md-sys-motion-spring-fast-spatial),
+    background-color 150ms var(--md-sys-motion-spring-fast-effects),
+    color 150ms var(--md-sys-motion-spring-fast-effects);
 }
 
 .copy-btn::before {
@@ -1180,21 +1177,47 @@ md-outlined-select:not(:defined) { height: 56px; }
   inset: -8px 0;
 }
 
-.copy-btn:enabled:hover {
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container), currentColor 8%);
+.copy-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--md-sys-motion-spring-fast-effects);
+}
+
+.copy-btn:enabled:hover::after {
+  opacity: 0.08;
+}
+
+.copy-btn:enabled:focus-visible::after {
+  opacity: 0.1;
 }
 
 .copy-btn:enabled:active {
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container), currentColor 14%);
+  border-radius: var(--md-sys-shape-corner-small);
+}
+
+.copy-btn:enabled:active::after {
+  opacity: 0.12;
+}
+
+.copy-btn.copied {
+  border-radius: var(--md-sys-shape-corner-small);
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
 }
 
 .copy-btn:focus-visible {
-  outline: 2px solid var(--md-sys-color-primary);
+  outline: 3px solid var(--md-sys-color-secondary);
   outline-offset: 2px;
 }
 
 .copy-btn:disabled {
-  opacity: 0.38;
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
   cursor: default;
 }
 
@@ -1468,13 +1491,31 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 .calendar-cell {
+  position: relative;
   min-width: 0;
   padding-inline: 0;
   font-family: inherit;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface);
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  --md3e-shape-start-start: 16px;
+  border-radius: var(--md3e-shape-start-start);
+  --md-ripple-hover-color: var(--md-sys-color-on-surface);
+  --md-ripple-pressed-color: var(--md-sys-color-on-surface);
+  --md-focus-ring-shape-start-start: var(--md3e-shape-start-start);
+  --md-focus-ring-shape-start-end: var(--md3e-shape-start-start);
+  --md-focus-ring-shape-end-end: var(--md3e-shape-start-start);
+  --md-focus-ring-shape-end-start: var(--md3e-shape-start-start);
+  transition: --md3e-shape-start-start 220ms var(--md-sys-motion-spring-fast-spatial),
+    border-radius 220ms var(--md-sys-motion-spring-fast-spatial),
+    background-color 150ms var(--md-sys-motion-spring-fast-effects),
+    border-color 150ms var(--md-sys-motion-spring-fast-effects);
+}
+
+.calendar-cell:focus-visible {
+  outline: none;
 }
 
 .calendar-cell.empty {
@@ -1489,11 +1530,8 @@ md-outlined-select:not(:defined) { height: 56px; }
   padding-top: 8px;
 }
 
-.calendar-cell:hover:not(.empty),
-.calendar-cell:focus-visible:not(.empty) {
-  background: var(--md-sys-color-surface-container-highest);
+.calendar-cell:hover:not(.empty) {
   border-color: var(--md-sys-color-primary);
-  transform: translateY(-1px);
 }
 
 .calendar-cell:not(.has-event) {
@@ -1510,8 +1548,15 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 .calendar-cell.selected {
+  --md3e-shape-start-start: 20px;
   background: var(--md-sys-color-primary-container);
   border-color: var(--md-sys-color-primary);
+  --md-ripple-hover-color: var(--md-sys-color-on-primary-container);
+  --md-ripple-pressed-color: var(--md-sys-color-on-primary-container);
+}
+
+.calendar-cell:active:not(.empty) {
+  --md3e-shape-start-start: 8px;
 }
 
 .calendar-cell.today:not(.selected) {
@@ -1557,21 +1602,43 @@ md-outlined-select:not(:defined) { height: 56px; }
   width: 100%;
   font-family: inherit;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 16px;
+  --md3e-shape-start-start: 16px;
+  border-radius: var(--md3e-shape-start-start);
   background: var(--md-sys-color-surface-container-low);
   padding: 12px 14px;
   cursor: pointer;
-  overflow: hidden;
-  transition: background 0.18s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  --md-ripple-hover-color: var(--md-sys-color-on-surface);
+  --md-ripple-pressed-color: var(--md-sys-color-on-surface);
+  --md-focus-ring-shape-start-start: var(--md3e-shape-start-start);
+  --md-focus-ring-shape-start-end: var(--md3e-shape-start-start);
+  --md-focus-ring-shape-end-end: var(--md3e-shape-start-start);
+  --md-focus-ring-shape-end-start: var(--md3e-shape-start-start);
+  transition: --md3e-shape-start-start 220ms var(--md-sys-motion-spring-fast-spatial),
+    border-radius 220ms var(--md-sys-motion-spring-fast-spatial),
+    background-color 150ms var(--md-sys-motion-spring-fast-effects),
+    border-color 150ms var(--md-sys-motion-spring-fast-effects);
 }
 
-.calendar-event-item:hover {
-  background: var(--md-sys-color-surface-container-highest);
+.calendar-event-item:focus-visible {
+  outline: none;
+}
+
+.calendar-event-item:active {
+  --md3e-shape-start-start: 10px;
 }
 
 .calendar-event-item.official {
   background: var(--md-sys-color-tertiary-container);
   border-color: var(--md-sys-color-tertiary);
+  --md-ripple-hover-color: var(--md-sys-color-on-tertiary-container);
+  --md-ripple-pressed-color: var(--md-sys-color-on-tertiary-container);
+}
+
+.calendar-event-item.official .calendar-event-name,
+.calendar-event-item.official .calendar-event-text {
+  color: var(--md-sys-color-on-tertiary-container);
 }
 
 .calendar-event-date {

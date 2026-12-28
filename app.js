@@ -753,7 +753,7 @@ function showMapBubble(region, anchorX, anchorY) {
     <div class="map-bubble-scroll">
       <div class="map-bubble-title">
         <span>${Utils.escapeHTML(region.name)} · ${rows.length} 个群</span>
-        <button type="button" class="bubble-details">查看详情</button>
+        <md-filled-tonal-button type="button" class="bubble-details md3e-btn-xs">查看详情</md-filled-tonal-button>
       </div>
       ${rows.slice(0, 12).map(item => {
         const detectedUrl = Utils.extractUrl(item);
@@ -1645,11 +1645,13 @@ function bindAllStaticEvents() {
     }
     clearTimeout(copyResetTimers.get(targetEl));
     targetEl.textContent = '已复制';
+    if (trigger.classList.contains('copy-btn')) trigger.classList.add('copied');
     copyResetTimers.set(targetEl, setTimeout(() => {
       if (targetEl.dataset.origText !== undefined) {
         targetEl.textContent = targetEl.dataset.origText;
         delete targetEl.dataset.origText;
       }
+      if (trigger.classList.contains('copy-btn')) trigger.classList.remove('copied');
       copyResetTimers.delete(targetEl);
     }, 900));
   });
@@ -1757,7 +1759,7 @@ function bindAllStaticEvents() {
     if (list && !list.childElementCount) list.innerHTML = '<div class="calendar-empty">正在加载活动数据…</div>';
     if (modal) modal.open = true;
     try {
-      await loadScriptOnce('./calendar.js?v=6');
+      await loadScriptOnce('./calendar.js?v=7');
       globalThis.openBandoriCalendar?.();
     } catch (error) {
       console.warn('活动日历脚本加载失败', error);

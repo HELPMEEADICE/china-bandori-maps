@@ -120,6 +120,7 @@
         return `
           <button class="calendar-event-item ${official ? 'official' : ''}" type="button" data-event-key="${eventKey}" data-date="${escapeHTML(dateKey)}">
             <md-ripple></md-ripple>
+            <md-focus-ring></md-focus-ring>
             <div class="calendar-event-date">${escapeHTML(dateKey)}</div>
             <div class="calendar-event-name">${escapeHTML(item.event || '未命名活动')}</div>
             <div class="calendar-event-text">${escapeHTML(item.raw_text || '')}</div>
@@ -169,8 +170,11 @@
              ${officialCount > 0 ? `<span class="calendar-dot official-dot">${officialCount}</span>` : ''}
            </span>`
         : '';
+      const ariaCurrent = todayClass ? ' aria-current="date"' : '';
       cells.push(`
-        <button class="calendar-cell ${events.length ? 'has-event' : ''} ${selected} ${todayClass}" type="button" data-date="${key}">
+        <button class="calendar-cell ${events.length ? 'has-event' : ''} ${selected} ${todayClass}" type="button" data-date="${key}" aria-pressed="${selected ? 'true' : 'false'}"${ariaCurrent}>
+          <md-ripple></md-ripple>
+          <md-focus-ring></md-focus-ring>
           <span class="calendar-day">${day}</span>
           ${dotsHtml}
         </button>
