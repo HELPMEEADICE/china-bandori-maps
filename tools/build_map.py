@@ -156,6 +156,61 @@ def build_districts(source, output, parents, mainland_fit, inset_fit):
     return directory
 
 
+def encode_path(path):
+    """省市坐标已精确到 0.1 px，逐环存储整数增量，不再简化或舍入。"""
+    def encode_delta(delta):
+        # ZigZag 将小负数和小正数映射到小整数。每字符载荷 5 位，第 6 位表示继续。
+        value = 2 * abs(delta) - (delta < 0)
+        while value >= 32:
+            yield chr(35 + 32 + (value & 31))
+            value >>= 5
+        yield chr(35 + value)
+
+    rings = []
+    for ring in path[1:-1].split("ZM"):
+        x = y = 0
+        chars = []
+        for point in ring.split():
+            a, b = (float(n) * 10 for n in point.split(","))
+            assert a.is_integer() and b.is_integer(), point
+            chars.extend(encode_delta(int(a) - x))
+            chars.extend(encode_delta(int(b) - y))
+            x, y = int(a), int(b)
+        rings.append("".join(chars))
+    return "!".join(rings)
+
+
+def write_regions(file, key, rows):
+    # 两个经典脚本均可独立加载，解码函数限定在各自的 map 回调中。
+    file.write(f"globalThis.BandoriMap.{key} = [\n")
+    for row in rows:
+        packed = dict(row, d=encode_path(row["d"]))
+        file.write("  " + json.dumps(packed, ensure_ascii=False, separators=(",", ":")) + ",\n")
+    file.write("""].map(row => {
+  row.d = row.d.split("!").map(ring => {
+    let i = 0, x = 0, y = 0;
+    function delta() {
+      let value = 0, shift = 0, part;
+      do {
+        part = ring.charCodeAt(i++) - 35;
+        value |= (part & 31) << shift;
+        shift += 5;
+      } while (part >= 32);
+      return (value >>> 1) ^ -(value & 1);
+    }
+    const points = [];
+    while (i < ring.length) {
+      x += delta();
+      y += delta();
+      points.push(x / 10 + "," + y / 10);
+    }
+    return "M" + points.join(" ") + "Z";
+  }).join("");
+  return row;
+});
+""")
+
+
 if __name__ == "__main__":
     from build_local_data import build_local_data
 
@@ -180,18 +235,15 @@ if __name__ == "__main__":
     with (root / "provinces-data.js").open("w", encoding="utf-8", newline="\n") as file:
         file.write(banner)
         file.write("globalThis.BandoriMap = globalThis.BandoriMap || {};\n")
-        file.write("globalThis.BandoriMap.provinces = [\n")
-        for row in provinces:
-            file.write("  " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) + ",\n")
-        file.write("];\nif (typeof module !== 'undefined') module.exports = globalThis.BandoriMap.provinces;\n")
+        write_regions(file, "provinces", provinces)
+        file.write("if (typeof module !== 'undefined') module.exports = globalThis.BandoriMap.provinces;\n")
     with (root / "cities-data.js").open("w", encoding="utf-8", newline="\n") as file:
         file.write(banner)
         file.write("globalThis.BandoriMap = globalThis.BandoriMap || {};\n")
         file.write("globalThis.BandoriMap.districts = {\n")
         for parent, names in directory.items():
             file.write(f'  "{parent}": ' + json.dumps(names, ensure_ascii=False, separators=(",", ":")) + ",\n")
-        file.write("};\nglobalThis.BandoriMap.cities = [\n")
-        for row in cities:
-            file.write("  " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) + ",\n")
-        file.write("];\nif (typeof module !== 'undefined') module.exports = { districts: globalThis.BandoriMap.districts, cities: globalThis.BandoriMap.cities };\n")
+        file.write("};\n")
+        write_regions(file, "cities", cities)
+        file.write("if (typeof module !== 'undefined') module.exports = { districts: globalThis.BandoriMap.districts, cities: globalThis.BandoriMap.cities };\n")
     build_local_data(root)

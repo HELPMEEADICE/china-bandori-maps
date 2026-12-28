@@ -1569,7 +1569,7 @@ function ensureCitySupport() {
   if (citySupportReady) return Promise.resolve(true);
   if (citySupportPromise) return citySupportPromise;
   citySupportPromise = Promise.all([
-    loadScriptOnce('./cities-data.js?v=1'),
+    loadScriptOnce('./cities-data.js?v=2'),
     loadScriptOnce('./locations.js?v=1'),
     loadScriptOnce('./city-matcher.js?v=5'),
     loadScriptOnce('./city-renderer.js?v=6'),
