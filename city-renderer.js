@@ -242,6 +242,8 @@ if (typeof module !== 'undefined') {
     if (data.districts) {
       model.districts = data.districts;
       model.markers = data.markers;
+      // 刷新群数时沿用已解析的市界、画布和字体。
+      model.regions.forEach((region, i) => { region.count = data.counts[i]; });
       return;
     }
     if (data.model) {

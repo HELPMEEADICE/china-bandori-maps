@@ -194,7 +194,33 @@ md-filled-button:not(:defined) {
   background: transparent;
 }
 
-md-switch:not(:defined) { width: 52px; height: 32px; }
+md-switch:not(:defined) {
+  width: 52px;
+  height: 32px;
+  padding: 0 6px;
+  justify-content: flex-start;
+  background: var(--md-sys-color-surface-container-highest);
+  border: 2px solid var(--md-sys-color-outline);
+  color: var(--md-sys-color-outline);
+}
+
+md-switch:not(:defined)::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+md-switch[selected]:not(:defined) {
+  justify-content: flex-end;
+  padding: 0 2px;
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+md-switch[selected]:not(:defined)::before { width: 24px; height: 24px; }
 .intro-action-btn:not(:defined) { height: 32px; padding: 0 12px; }
 .side-toggle-btn.mobile-inside:not(:defined) { padding: 0 4px; font-size: 13px; }
 md-filter-chip:not(:defined) { height: 32px; padding: 0 16px; border-radius: 8px; }
@@ -1428,6 +1454,10 @@ md-outlined-select:not(:defined) { height: 56px; }
 /* ================== 响应式适配 ================== */
 @media (max-width: 900px), (max-width: 1024px) and (max-height: 500px) {
   #tooltip, #controlCard, #map > .side-toggle-btn { display: none; }
+
+  /* 移入抽屉前先为拖动条和快捷按钮留位，避免介绍卡在首屏短暂展开。 */
+  #introCard:has(~ #mobileSheetHandle) { display: none; }
+  .mobile-sheet-actions:empty { height: 58px; }
 
   .md3-card {
     width: calc(100vw - 24px);

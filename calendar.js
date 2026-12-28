@@ -63,7 +63,8 @@
     state.selectedDateKey = formatDateKey(today);
     const loading = !state.eventsLoaded && loadEvents();
     renderCalendar();
-    els.calendarModal?.show?.();
+    // Material 在注册时会接管已有的 open 状态，慢速网络下首次点击也能打开。
+    els.calendarModal.open = true;
     if (loading) {
       await loading;
       renderCalendar();
@@ -85,7 +86,7 @@
       els.eventPosterImage.hidden = true;
       els.eventPosterImage.removeAttribute('src');
     }
-    els.eventPosterModal?.show?.();
+    els.eventPosterModal.open = true;
   }
 
   function closePoster() {
