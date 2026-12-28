@@ -1,0 +1,183 @@
+// 使用本机 Chrome，所有页面请求均从仓库或测试数据返回。
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const root = new URL('../../', import.meta.url);
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' });
+const errors = [];
+const checkPage = page => {
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', error => errors.push(error.message));
+};
+
+async function checkBadges(page) {
+  await page.waitForSelector('.count-badge');
+  const blocked = await page.locator('.count-badge').evaluateAll(badges => {
+    return badges.filter(badge => {
+      const { x, y, width, height } = badge.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('.count-badge') !== badge;
+    }).map(badge => badge.getAttribute('aria-label'));
+  });
+  assert.deepEqual(blocked, [], '不能遮挡省级徽标');
+}
+
+// 用单独绘制的选中线作为参照。叠加相邻省界后，线条实心部分仍应全部保持高亮。
+async function checkSelectedBorders(page) {
+  const failures = await page.evaluate(() => {
+    const failures = [];
+    const model = { w: 512, h: 420, regions: [], markers: [], districts: new Map() };
+    for (const [density, settled] of [[1, false], [1.5, true], [2, false]]) {
+      const canvas = new OffscreenCanvas(model.w * density, model.h * density);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      for (const region of BandoriMap.provinces) {
+        const [x0, y0, x1, y1] = region.bounds;
+        const k = Math.min((model.w - 12) / (x1 - x0), (model.h - 12) / (y1 - y0));
+        const frame = {
+          transform: { k, x: 6 - k * x0, y: 6 - k * y0 }, settled, selectedId: region.id, level: 2,
+          colors: { primary: '#ff0000', border: '#000000' }
+        };
+        function draw(borders) {
+          paintCityFrame(ctx, { ...model, borders }, frame);
+          return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        }
+        const reference = draw([region]);
+        const actual = draw(BandoriMap.provinces);
+        let solid = 0, missing = 0;
+        for (let i = 0; i < reference.length; i += 4) {
+          if (reference[i] < 250 || reference[i + 3] < 245) continue;
+          solid++;
+          if (actual[i] < 238) missing++;
+        }
+        if (!solid || missing) failures.push({ province: region.name, density, solid, missing });
+      }
+    }
+    return failures;
+  });
+  assert.deepEqual(failures, [], '共享边界不能覆盖选中线');
+}
+
+function nativeResolution(node) {
+  const rect = node.getBoundingClientRect();
+  return node.isConnected && getComputedStyle(node).transform === 'none' &&
+    rect.width === innerWidth && rect.height === innerHeight &&
+    node.width === Math.round(rect.width * devicePixelRatio) &&
+    node.height === Math.round(rect.height * devicePixelRatio);
+}
+
+async function checkDesktop() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.25, colorScheme: 'dark' });
+  checkPage(page);
+  let releaseApi, releaseDistrict;
+  const apiGate = new Promise(resolve => { releaseApi = resolve; });
+  const districtGate = new Promise(resolve => { releaseDistrict = resolve; });
+  const api = JSON.parse(await readFile(new URL('bandori.json', root), 'utf8'));
+  api.data.push({ name: '测试群', province: '四川', type: 'region', info: 'map-regression' });
+  const paths = new Set();
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/bandori') {
+      await apiGate;
+      return route.fulfill({ json: api, headers: { 'Access-Control-Allow-Origin': '*' } });
+    }
+    if (url.origin !== 'http://map.test' || url.pathname === '/favicon.ico') return route.fulfill({ status: 204 });
+    paths.add(url.pathname);
+    if (url.pathname === '/districts/bj.json') await districtGate;
+    const file = new URL(url.pathname.slice(1) || 'index.html', root);
+    if (!file.href.startsWith(root.href)) return route.abort();
+    return route.fulfill({ path: fileURLToPath(file) });
+  });
+  await page.goto('http://map.test/');
+  await checkBadges(page);
+  for (const resource of ['/cities-data.js', '/local-data.js', '/vendor/noto-sans-sc.woff2']) {
+    assert.ok(!paths.has(resource), '首屏提前加载了 ' + resource);
+  }
+  await page.locator('#searchInput input').fill('四川');
+  await page.waitForFunction(() => State.globalSearchEnabled && citySupportReady);
+  releaseApi();
+  await page.waitForFunction(() => State.currentDataSource.includes('在线'));
+  assert.equal(await page.locator('#searchInput input').inputValue(), '四川');
+  assert.equal(await page.getByText('测试群', { exact: true }).count(), 1);
+  await checkSelectedBorders(page);
+  await page.evaluate(() => {
+    const paint = paintCityFrame;
+    window.layouts = [];
+    window.movingFrames = [];
+    window.paintCityFrame = (ctx, model, frame) => {
+      const layout = paint(ctx, model, frame);
+      if (!frame.settled) {
+        movingFrames.push([frame.transform.k, ctx.canvas.width, ctx.canvas.height]);
+      }
+      layouts.push(layout.visible.map(m => m.marker.parentId));
+      return layout;
+    };
+  });
+
+  const focus = (id, ratio) => page.evaluate(([id, ratio]) => {
+    const { center, zoom, viewport, baseScale } = State.mapViewState;
+    const { x, y } = citiesById.get(id);
+    viewport.call(zoom.transform, d3.zoomIdentity.translate(...center).scale(baseScale * ratio).translate(-x, -y));
+  }, [id, ratio]);
+  await focus('cq', 3.5);
+  await page.waitForFunction(() => layouts.at(-1)?.includes('cq'));
+  await focus('bj', 12);
+  await page.waitForFunction(() => State.loadingDistrictParents.has('bj') && !layouts.at(-1)?.includes('cq'));
+  releaseDistrict();
+  await page.waitForFunction(() => layouts.at(-1)?.includes('bj'));
+  const canvas = await page.locator('.city-layer').elementHandle();
+  await page.evaluate(() => reloadBandoriData());
+  assert.ok(await canvas.evaluate(nativeResolution));
+  await page.mouse.move(640, 400);
+  await page.mouse.wheel(0, -260);
+  await page.waitForFunction(() => movingFrames.length > 0);
+  await page.mouse.wheel(0, 180);
+  await page.waitForFunction(() => movingFrames.at(-1)[0] < movingFrames[0][0]);
+  await page.waitForSelector('#mapViewport.city-mode:not(.interacting) .city-layer');
+  assert.ok(await page.evaluate(() => movingFrames.every(([, w, h]) =>
+    w === Math.round(innerWidth * devicePixelRatio) && h === Math.round(innerHeight * devicePixelRatio))));
+  assert.ok(await canvas.evaluate(nativeResolution));
+  await page.locator('#resetViewBtn').click();
+  await page.waitForFunction(() => {
+    const { viewport, baseScale } = State.mapViewState;
+    return d3.zoomTransform(viewport.node()).k === baseScale && !viewport.classed('city-mode');
+  });
+  await page.close();
+}
+
+async function checkOfflineTouch() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
+  checkPage(page);
+  await page.route(/^https?:/, route => route.abort());
+  await page.goto(new URL('index.html', root).href);
+  await checkBadges(page);
+  assert.equal(await page.evaluate(() => typeof BandoriLocalData), 'undefined');
+  const cdp = await page.context().newCDPSession(page);
+  const pinch = (type, distance) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: distance ? [{ x: 195 - distance, y: 200 }, { x: 195 + distance, y: 200 }] : []
+  });
+  await page.evaluate(() => ensureCitySupport());
+  assert.ok(await page.locator('.province-cache').evaluate(nativeResolution));
+  await pinch('touchStart', 32);
+  for (const distance of [48, 72, 96, 128]) await pinch('touchMove', distance);
+  const moving = page.locator('#mapViewport.interacting.city-mode .city-layer');
+  await moving.waitFor();
+  assert.ok(await moving.evaluate(nativeResolution));
+  await pinch('touchEnd');
+  await page.waitForSelector('#mapViewport.city-mode:not(.interacting) .city-layer');
+  const ratio = await page.evaluate(() => {
+    const { viewport, baseScale } = State.mapViewState;
+    return d3.zoomTransform(viewport.node()).k / baseScale;
+  });
+  assert.ok(Math.abs(ratio - 4) < 1e-6);
+  await page.close();
+}
+
+try {
+  await checkDesktop();
+  await checkOfflineTouch();
+  assert.deepEqual(errors, []);
+  console.log('通过首屏资源、徽标、慢接口搜索、34 个省级区域高亮、区县增量绘制、刷新、重置、滚轮和离线双指缩放测试。');
+} finally {
+  await browser.close();
+}

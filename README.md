@@ -32,7 +32,8 @@
 |---|---|
 | GitHub 仓库 | https://github.com/HELPMEEADICE/china-bandori-maps |
 | 在线接口 | `https://mapapi.enldm.cyou/api/bandori` |
-| 本地兜底数据 | `./bandori.json` |
+| 本地群聊快照 | `./bandori.json` |
+| 作者收集的群聊 | `./bandori_polymerization.json` |
 
 ## 实验功能 · 按城市和区县找群
 
@@ -78,7 +79,7 @@
 | 技术栈 | HTML / CSS / JavaScript / D3.js |
 | UI 风格 | Material Design 3 + 粉色主题 |
 | 运行方式 | 浏览器直接打开或使用静态服务器 |
-| 数据来源 | 在线 API + 本地 JSON 兜底 |
+| 数据来源 | 在线 API 或本地快照，另合并作者收集的群聊 |
 | 适配范围 | 桌面端 / 移动端 |
 | 适用人群 | BanG Dream! 邦邦同好、群组整理者、社群维护者 |
 
@@ -145,27 +146,27 @@ flowchart LR
 |---|---|---|
 | `index.html` | 页面结构、SEO、元信息、组件容器 | 20% |
 | `styles.css` | 视觉主题、动画、响应式布局 | 30% |
-| `app.js` | 状态管理、交互逻辑、数据渲染 | 40% |
-| `map-data.js`、`city-matcher.js` | 省市边界与群聊归属 | 5% |
-| `bandori.json` | 本地兜底数据源 | 5% |
+| `app.js`、`group-data.js` | 状态管理、交互逻辑、数据获取与渲染 | 40% |
+| `provinces-data.js`、`cities-data.js`、`city-matcher.js`、`city-renderer.js` | 省市边界、群聊归属与地图绘制 | 5% |
+| `bandori.json`、`bandori_polymerization.json` | 本地快照与作者收集的群聊 | 5% |
 
 ```mermaid
 pie showData
     title 项目组成占比
-    "app.js" : 40
+    "页面逻辑与数据获取" : 40
     "styles.css" : 30
     "index.html" : 20
     "地图与城市匹配" : 5
-    "bandori.json" : 5
+    "本地群聊数据" : 5
 ```
 
 ### 3）数据流转示意
 
 ```text
-在线 API / 本地 JSON
+在线 API 或本地快照 + 作者收集的群聊
         │
         ▼
-   数据获取与兜底
+   并行读取、合并去重
         │
         ▼
    省份分组与状态管理
@@ -181,8 +182,9 @@ pie showData
 
 ```mermaid
 flowchart TD
-    A[在线 API] --> C[数据获取层]
-    B[本地 JSON] --> C
+    A[在线 API] --> C[group-data.js]
+    B[本地快照] --> C
+    X[作者收集的群聊] --> C
     C --> D[状态管理]
     D --> E[地图渲染]
     D --> F[详情列表]
@@ -239,7 +241,7 @@ flowchart TD
 
 - 项目为 **纯静态结构**，部署成本极低。
 - 无需额外构建流程，适合直接托管到静态站点平台。
-- 数据获取支持 **远程 API + 本地文件兜底**，可用性更高。
+- **在线 API 与本地快照并行加载**，首屏可先显示已有群聊，接口返回后自动更新。
 
 ---
 
@@ -249,9 +251,10 @@ flowchart TD
 |---|---|---|
 | 页面结构 | `index.html` | 承载地图页面、元信息、卡片布局 |
 | 页面样式 | `styles.css` | 主题、动画、响应式、MD3 风格 |
-| 交互逻辑 | `app.js` | 数据处理、状态管理、事件绑定、渲染 |
-| 地图依赖 | `map-data.js`、`city-matcher.js`、`city-renderer.js` | 省市边界、地名、城市归属匹配与市级地图绘制 |
-| 数据文件 | `bandori.json` | 接口不可用时的离线兜底 |
+| 交互逻辑 | `app.js`、`calendar.js` | 状态管理、事件绑定、地图和活动日历展示 |
+| 地图数据 | `provinces-data.js`、`cities-data.js`、`districts/` | 首屏省界、按需加载的市界和区县边界 |
+| 城市匹配与绘制 | `locations.js`、`city-matcher.js`、`city-renderer.js` | 群聊归属匹配、市县边界与标注绘制 |
+| 数据加载 | `group-data.js` | 并行读取群聊数据、合并去重和本地文件支持 |
 | 第三方库 | Material Web、D3.js | 界面组件、地图绘制和缩放交互 |
 
 ### 技术关系图
@@ -261,15 +264,16 @@ graph TD
     HTML[index.html] --> UI[页面结构与 SEO]
     CSS[styles.css] --> UI
     JS[app.js] --> STATE[状态管理 / 交互逻辑]
-    MAP[map-data.js] --> SVG[地图绘制]
-    MAP --> RENDER[city-renderer.js] --> SVG
+    PROV[provinces-data.js] --> DRAW[Canvas / SVG 地图绘制]
+    MAP[cities-data.js] --> RENDER[city-renderer.js] --> DRAW
     MAP --> MATCH[city-matcher.js] --> JS
     LOC[locations.js] --> MATCH
     DIST[districts/*.json] --> RENDER
-    D3[D3.js] --> SVG
-    DATA[bandori.json / API] --> JS
+    D3[map-core.min.js / D3] --> DRAW
+    WEB[map-ui.min.js / Material Web] --> UI
+    DATA[群聊 JSON / 在线 API] --> GROUP[group-data.js] --> JS
     STATE --> UI
-    SVG --> UI
+    DRAW --> UI
 ```
 
 ---
@@ -281,18 +285,26 @@ graph TD
 ├─ index.html              # 页面结构与 SEO 元信息
 ├─ styles.css              # 样式、动画、响应式布局
 ├─ app.js                  # 交互逻辑与状态管理
-├─ map-data.js             # 省市路径、标注位置与区县名称
-├─ local-data.js           # 双击打开网页时使用的本地数据包
+├─ calendar.js             # 活动日历
+├─ group-data.js           # 数据加载与群聊合并
+├─ provinces-data.js       # 首屏省级边界与标注位置
+├─ cities-data.js          # 按需加载的市级边界、标注位置和区县名称
+├─ map-data.js             # 供测试与字体构建使用的完整省市数据
+├─ local-groups.js         # 直接打开网页时使用的群聊与活动数据包
+├─ local-data.js           # 离线或分包不可用时按需加载的区县边界包
 ├─ districts/              # 按上级城市拆分的区县路径
 ├─ locations.js            # 市政府驻地、学校和校区归属
 ├─ city-matcher.js         # 自动匹配城市和区县
 ├─ city-renderer.js        # 绘制可见市界、群数和地名
 ├─ vendor/                 # 本地组件、地图交互脚本、字体及第三方许可
-├─ tools/ui/               # 前端依赖打包入口
+├─ tools/ui/               # 前端依赖打包与浏览器测试
+├─ tools/build_local_data.py # 更新两个本地数据包
 ├─ tools/build_map_font.py # 生成 Noto Sans SC 字体子集
 ├─ tools/build_map.py      # 重新生成地图数据
 ├─ tests/                  # 用 node --test 运行测试
-├─ bandori.json            # 本地兜底数据
+├─ bandori.json            # 本地群聊快照
+├─ bandori_polymerization.json # 作者收集的群聊
+├─ bandori_events.json     # 活动数据
 ├─ BanG_Dream!_logo.svg    # 项目标识
 ├─ qrcode.webp             # 反馈二维码
 ├─ favicon.ico             # 网站图标
@@ -307,7 +319,7 @@ graph TD
 
 ### 方式一：直接打开
 
-适合快速预览。直接打开时，区县边界、作者收集的群聊、活动和备用群聊数据从 `local-data.js` 读取。地图、图标、字体和界面组件可离线使用。实时群聊数据和访问计数器仍需联网。
+适合快速预览。直接打开时，群聊快照、作者收集的群聊和活动从 `local-groups.js` 读取，需要区县边界时才加载 `local-data.js`。地图、图标、字体和界面组件可离线使用。实时群聊数据和访问计数器仍需联网。
 
 1. 下载或克隆项目。
 2. 直接双击 `index.html`。
@@ -327,18 +339,36 @@ graph TD
 
 ### 更新界面资源
 
-部署时保留 `vendor/` 即可。图标以 SVG 内嵌在 `index.html` 中。只有调整组件或 D3 依赖时，才需要在仓库根目录运行以下命令并提交生成的 `vendor/map-ui.min.js`。
+部署时保留 `vendor/` 即可。图标以 SVG 内嵌在 `index.html` 中。页面先用 `vendor/map-core.min.js` 中的 D3 初始化地图，再用 `vendor/map-ui.min.js` 加载 Material Web 组件。调整组件或 D3 依赖后，在仓库根目录运行以下命令并提交这两个文件。
 
 ```sh
 npm ci --prefix tools/ui
 npm run build --prefix tools/ui
 ```
 
-界面使用 Roboto 和 Noto Sans SC，地图地名和数字优先使用 Noto Sans SC。新增地名或界面文字后，可以用 [Noto Sans SC 可变字体](https://github.com/google/fonts/tree/main/ofl/notosanssc) 重新生成字形子集。未收录的字符会回退到系统字体。第三方资源版本和许可见 [vendor/LICENSES.txt](./vendor/LICENSES.txt)。
+界面使用 Roboto 和 Noto Sans SC。首屏使用较小的 `vendor/noto-sans-sc-ui.woff2`，群聊列表、活动日历和市级地名按需使用 `vendor/noto-sans-sc.woff2`。未收录的字符会回退到系统字体。第三方资源版本和许可见 [vendor/LICENSES.txt](./vendor/LICENSES.txt)。
+
+仅调整首屏文案且所需字符已在现有字体中时，可以直接更新首屏子集。
 
 ```sh
 python -m pip install fonttools brotli
+python tools/build_map_font.py
+```
+
+新增地名或界面文字涉及缺失字形时，下载 [Noto Sans SC 可变字体](https://github.com/google/fonts/tree/main/ofl/notosanssc)，传入源字体路径即可重新生成两个子集。
+
+```sh
 python tools/build_map_font.py "map-build/NotoSansSC[wght].ttf"
+```
+
+### 运行测试
+
+在仓库根目录运行 Node.js 测试。浏览器测试还需安装本机 Chrome 和 `tools/ui` 依赖，覆盖首屏资源、徽标遮挡、慢接口下的搜索、34 个省级区域的选中边界、区县加载、视图重置和离线双指缩放。
+
+```sh
+node --test "tests/*.test.js"
+npm ci --prefix tools/ui
+npm run test:map --prefix tools/ui
 ```
 
 ### 启动流程图
@@ -356,20 +386,25 @@ flowchart LR
 
 ## 🔌 数据来源
 
-项目优先请求在线接口，若失败则回退到本地数据文件。
+页面打开时先绘制省级底图，同时并行读取以下三份群聊数据。若本地快照先就绪，页面会先展示快照，待在线接口返回有效数据后自动更新。接口失败、超时或返回空列表时保留快照。两种来源都会与作者收集的群聊按群号合并去重。
 
-| 优先级 | 来源 | 地址 |
+| 用途 | 来源 | 地址 |
 |---|---|---|
-| 1 | 在线 API | `https://mapapi.enldm.cyou/api/bandori` |
-| 2 | 本地兜底 | `./bandori.json` |
+| 优先采用 | 在线 API | `https://mapapi.enldm.cyou/api/bandori` |
+| 首屏预览和兜底 | 本地快照 | `./bandori.json` |
+| 补充群聊 | 作者收集 | `./bandori_polymerization.json` |
+
+刷新期间保留当前列表、搜索词和地图视图。若新数据使所选区县不再满足显示条件，列表会切回所属城市。活动日历另从 `bandori_events.json` 读取数据。
 
 ### 省市区县地图数据
 
-`map-data.js` 已随站点提供，部署时无需构建。边界来自 [cn-atlas 0.1.2](https://github.com/BarbarossaWang/cn-atlas)（Amll，ISC，2023 年版），区县名称来自 [china-division 2.7.0](https://github.com/modood/Administrative-divisions-of-China)（modood，WTFPL）。市界经简化和投影后再合并为省界，南海诸岛采用插图展示。地图用于示意，未实时同步行政区划变更。
+地图数据已随站点提供，部署时无需构建。边界来自 [cn-atlas 0.1.2](https://github.com/BarbarossaWang/cn-atlas)（Amll，ISC，2023 年版），区县名称来自 [china-division 2.7.0](https://github.com/modood/Administrative-divisions-of-China)（modood，WTFPL）。市界经简化和投影后再合并为省界，南海诸岛采用插图展示。地图用于示意，未实时同步行政区划变更。
 
-区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录和 `local-data.js`。HTTP 服务下只请求符合条件的城市分包，分包缺失时再加载备用数据包。
+`tools/build_map.py` 将省市路径以无损增量编码分别写入 `provinces-data.js` 和 `cities-data.js`。首屏只加载省级数据，放大地图、查看省份详情或搜索时再加载市级数据和匹配逻辑。完整的 `map-data.js` 供测试和字体构建使用。
 
-更新群聊、活动或区县 JSON 后，运行 `python tools/build_local_data.py` 同步本地数据包。重新构建地图时会自动同步。
+区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录和 `local-data.js`。HTTP 服务下只请求视口及其周边符合条件的城市分包，分包缺失时再加载备用数据包。
+
+更新群聊、活动或区县 JSON 后，运行 `python tools/build_local_data.py` 同步 `local-groups.js` 和 `local-data.js`。重新构建地图时会自动同步。
 
 市政府驻地及校址见 [locations.js](./locations.js)。驻地参考各省行政区划表的 Seat 字段（如[广东](https://en.wikipedia.org/wiki/Guangdong#Administrative_divisions)）和各地政府公开资料。校址参考学校官网、招生章程和[高校校区索引](https://github.com/ProfessorZhi/china-university-atlas)，各条映射附有参考链接。校址和驻地发生变化时需手动更新。
 
@@ -384,24 +419,19 @@ node --test "tests/*.test.js"
 
 `map-build/` 只用于临时存放原始数据，无需提交。切换倍率和群数门槛由 `app.js` 中的 `CITY_ZOOM`、`DISTRICT_ZOOM` 和 `DISTRICT_GROUP_THRESHOLD` 控制。
 
-构建时会预先计算各区域的外接矩形。市级地图只绘制视口及周边的区域，拖动和缩放时复用已绘制的画面。支持 Web Worker 和 OffscreenCanvas 的浏览器会在后台绘制市界和标注，直接打开本地文件或后台绘制不可用时则在主线程绘制。
+构建时会预先计算各区域的外接矩形。浏览器缓存矢量路径，跳过视口外的区域。拖动和缩放时，画布尺寸跟随视口和设备像素比，每帧按当前倍率重绘可见边界，避免放大旧画面造成模糊。市级视图中最后描绘选中省份的轮廓，避免相邻省界覆盖高亮。
 
-### 数据策略示意
-
-```text
-优先拉取在线接口
-   │
-   ├─ 成功 → 渲染最新群聊信息
-   │
-   └─ 失败 → 使用本地 `bandori.json` 兜底显示
-```
-
-### 数据优先级图
+### 群聊加载流程
 
 ```mermaid
 graph LR
-    API[远程 API] -->|优先| RENDER[页面渲染]
-    LOCAL[本地 JSON] -->|兜底| RENDER
+    START[并行读取] --> API[在线 API]
+    START --> LOCAL[本地快照]
+    START --> EXTRA[作者收集]
+    API -->|有效数据优先| MERGE[合并去重]
+    LOCAL -->|首屏预览或兜底| MERGE
+    EXTRA --> MERGE
+    MERGE --> RENDER[更新地图与列表]
 ```
 
 ---

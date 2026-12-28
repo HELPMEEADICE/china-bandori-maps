@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:map": "node check-map.js",
     "build": "esbuild map-core=core.js map-ui=entry.js --bundle --format=iife --target=es2020 --supported:template-literal=false --minify --outdir=../../vendor --entry-names=[name].min"
   },
   "dependencies": {
@@ -11,6 +12,7 @@
     "d3-zoom": "3.0.1"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1"
   }
 }
