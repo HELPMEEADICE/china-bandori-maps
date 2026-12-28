@@ -97,7 +97,7 @@ const State = {
 // 2. 核心工具函数 (Utils)
 // ==========================================
 const Utils = {
-  isMobileViewport: () => window.matchMedia('(max-width: 720px), (max-width: 1024px) and (max-height: 500px)').matches,
+  isMobileViewport: () => window.matchMedia('(max-width: 900px), (max-width: 1024px) and (max-height: 500px)').matches,
   extractUrl: (item) => {
     const source = `${item?.name || ''} ${item?.raw_text || ''} ${item?.info || ''}`;
     const match = source.match(/https?:\/\/[^\s]+|discord\.gg\/[^\s]+|discord\.com\/invite\/[^\s]+/i);
@@ -336,7 +336,8 @@ function selectRegion(region, globalSearch = false) {
   back.hidden = !parent;
   if (parent) back.textContent = `返回${parent.name}`;
   document.getElementById('groupList').scrollTop = 0;
-  document.querySelector('.selected-card-content').scrollTop = 0;
+  // 移动端输入时自动进入全局搜索，保留当前工具栏的滚动位置。
+  if (!globalSearch) document.querySelector('.selected-card-content').scrollTop = 0;
   renderCurrentDetail();
 }
 
@@ -473,14 +474,16 @@ function renderCurrentDetail() {
   
   const schoolCount = filtered.filter(x => x.type === 'school').length;
   const regionCount = filtered.filter(x => x.type === 'region').length;
-  const otherCount = filtered.length - schoolCount - regionCount;
+  const nonRegionalCount = filtered.filter(x => x.type === 'non-regional').length;
+  const otherCount = filtered.length - schoolCount - regionCount - nonRegionalCount;
 
   animateSelectedCardUpdate(() => {
     document.getElementById('selectedTitle').textContent = `${region?.name || '全局搜索'} · 群详情`;
     document.getElementById('selectedProvince').textContent = `${filtered.length} / ${sourceRows.length} 个群`;
     const scope = region?.parentId ? `${parentRegion(region).name} · 区县匹配`
       : region?.province ? '城市自动匹配' : `范围 ${region?.name || '全局'}`;
-    document.getElementById('selectedMeta').textContent = `${scope} · 地区 ${regionCount} · 校群 ${schoolCount} · 其他 ${otherCount}`;
+    const nonRegional = nonRegionalCount ? ` · 非地区 ${nonRegionalCount}` : '';
+    document.getElementById('selectedMeta').textContent = `${scope} · 地区 ${regionCount} · 校群 ${schoolCount}${nonRegional} · 其他 ${otherCount}`;
     renderGroupList(filtered);
   });
 }
@@ -1831,12 +1834,24 @@ function bindAllStaticEvents() {
   });
 
   // 2. 列表工具栏
+  function applyListTools() {
+    if (!State.selectedRegion && !State.globalSearchEnabled) {
+      selectRegion(null, true);
+      return;
+    }
+    document.getElementById('groupList').scrollTop = 0;
+    renderCurrentDetail();
+  }
+
   document.getElementById('searchInput')?.addEventListener('input', (e) => {
     if (!citySupportReady) ensureCitySupport();
     State.listQuery = e.target.value.trim().toLowerCase();
-    renderCurrentDetail();
+    applyListTools();
   });
-  document.getElementById('typeFilter')?.addEventListener('change', (e) => { State.listType = e.target.value || 'all'; renderCurrentDetail(); });
+  document.getElementById('typeFilter')?.addEventListener('change', (e) => {
+    State.listType = e.target.value || 'all';
+    applyListTools();
+  });
   document.getElementById('globalSearchBtn')?.addEventListener('click', () => {
     if (State.globalSearchEnabled) updateSummaryUI(State.currentDataSource);
     else selectRegion(null, true);
@@ -1854,7 +1869,7 @@ function bindAllStaticEvents() {
     else if (field === 'name') State.listSort = State.listSort === 'name_asc' ? 'name_desc' : 'name_asc';
     else if (field === 'type') State.listSort = State.listSort === 'type_asc' ? 'type_desc' : 'type_asc';
     updateSortButtonView();
-    renderCurrentDetail();
+    applyListTools();
   });
 
   // 3. 地图控制与重置视图

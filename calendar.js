@@ -5,7 +5,6 @@
     eventsPromise: null,
     currentDate: new Date(),
     selectedDateKey: '',
-    modalAnimToken: 0,
   };
 
   const els = {};
@@ -49,7 +48,9 @@
             .filter((item) => item.parsedDate instanceof Date && !Number.isNaN(item.parsedDate.getTime()));
           state.eventsLoaded = true;
         }
-      } catch (e) {
+      } catch (error) {
+        console.warn('活动数据加载失败', error);
+      } finally {
         state.eventsPromise = null;
       }
     })();
@@ -60,16 +61,13 @@
     const today = new Date();
     state.currentDate = new Date(today.getFullYear(), today.getMonth(), 1);
     state.selectedDateKey = formatDateKey(today);
-    if (!state.eventsLoaded) {
-      els.calendarEventList.innerHTML = '<div class="calendar-empty">正在加载活动数据...</div>';
-      renderCalendar();
-      els.calendarModal?.show?.();
-      await loadEvents();
-      renderCalendar();
-      return;
-    }
+    const loading = !state.eventsLoaded && loadEvents();
     renderCalendar();
     els.calendarModal?.show?.();
+    if (loading) {
+      await loading;
+      renderCalendar();
+    }
   }
 
   function closeCalendar() {
@@ -177,6 +175,12 @@
     }
 
     els.calendarGrid.innerHTML = cells.join('');
+
+    if (!state.eventsLoaded) {
+      const message = state.eventsPromise ? '正在加载活动数据…' : '活动数据加载失败，请重新打开日历重试。';
+      els.calendarEventList.innerHTML = `<div class="calendar-empty">${message}</div>`;
+      return;
+    }
 
     const monthEvents = state.events.filter(
       (item) => item.parsedDate.getFullYear() === year && item.parsedDate.getMonth() === month

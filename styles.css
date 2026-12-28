@@ -1099,6 +1099,10 @@ body {
   width: 100%;
 }
 
+.dialog-headline md-icon-button {
+  flex-shrink: 0;
+}
+
 .dialog-content {
   padding-top: 4px;
 }
@@ -1130,21 +1134,25 @@ body {
   align-items: center;
   gap: 8px;
   flex: 1;
+  min-width: 0;
 }
 
 .calendar-title,
 .event-poster-title {
   margin: 0;
+  min-width: 0;
   color: var(--md-sys-color-primary);
   font-size: 18px;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
+  gap: clamp(2px, 1vw, 8px);
   margin-bottom: 16px;
 }
 
@@ -1165,6 +1173,8 @@ body {
 }
 
 .calendar-cell {
+  min-width: 0;
+  padding-inline: 0;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface);
   cursor: pointer;
@@ -1342,7 +1352,7 @@ body {
 }
 
 /* ================== 响应式适配 ================== */
-@media (max-width: 720px), (max-width: 1024px) and (max-height: 500px) {
+@media (max-width: 900px), (max-width: 1024px) and (max-height: 500px) {
   #tooltip { display: none; }
 
   .md3-card {
@@ -1474,6 +1484,8 @@ body {
 @media (max-width: 420px) {
   #introCard .card-title { font-size: 18px; }
   #introCard .card-body { font-size: 13px; }
+  .calendar-dot-row { gap: 1px; }
+  .calendar-dot { min-width: 12px; padding: 2px; }
 }
 
 @media (max-width: 360px) {
