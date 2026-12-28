@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, computeCityCanvasTransform } = require('../city-renderer.js');
+const { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, paintCityFrame } = require('../city-renderer.js');
 const { provinces, cities, districts } = require('../map-data.js');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
@@ -19,7 +19,7 @@ test('所有省级区域的选中线均覆盖共享省界，且保留海南插�
     }
   };
   const model = {
-    regions: [], markers: [], borders: provinces, districts: new Map(), pad: 0, w: 960, h: 700, density: 1
+    regions: [], markers: [], borders: provinces, districts: new Map(), w: 960, h: 700
   };
   for (const province of provinces) {
     strokes.length = 0;
@@ -55,7 +55,7 @@ test('区县分包、区划名称、外接范围和标注一一对应', () => {
 test('重庆在市级就分区，其他城市的区县仅在更高倍率显示和响应点击', () => {
   const cq = { parentId: 'cq', name: '渝中区', id: '500103', count: 3, x: 10, y: 10 };
   const gz = { parentId: '440100', name: '越秀区', id: '440104', count: 1, x: 30, y: 10 };
-  const layout = level => layoutCityMarkers([cq, gz], { k: 4, x: 0, y: 0 }, 0, 150, 150, level);
+  const layout = level => layoutCityMarkers([cq, gz], { k: 4, x: 0, y: 0 }, 150, 150, level);
   assert.equal(districtsVisible('cq', 0), false);
   assert.equal(hitCityMarker(layout(1), 40, 40).id, cq.id);
   assert.equal(hitCityMarker(layout(1), 120, 40), undefined);
@@ -79,7 +79,7 @@ test('群数优先占位，冲突时地名移到上方，只命中实际显示�
   const b = { id: 'b', name: '乙地', x: 15, y: 24, count: 4 };
   const hidden = { id: 'c', name: '丙地', x: 17, y: 15, count: 2 };
   const outside = { id: 'd', name: '丁地', x: 200, y: 15, count: 1 };
-  const layout = layoutCityMarkers([a, b, hidden, outside], { k: 3, x: -10, y: -20 }, 25, 150, 150);
+  const layout = layoutCityMarkers([a, b, hidden, outside], { k: 3, x: 15, y: 5 }, 150, 150);
   assert.deepEqual(layout.visible.map(m => m.marker.id), ['a', 'b']);
   assert.deepEqual(hitCityMarker(layout, 60, 50), { id: 'a', badge: a });
   assert.deepEqual(hitCityMarker(layout, 60, 29), { id: 'a' });
@@ -90,7 +90,7 @@ test('群数优先占位，冲突时地名移到上方，只命中实际显示�
 test('放大后分开相邻标注，无群城市可点地名，大群数徽标不会遮挡地名', () => {
   const a = { id: 'a', name: '甲地', x: 7, y: 5, count: 101 };
   const b = { id: 'b', name: '乙地', x: 10, y: 5, count: 0 };
-  const layoutAt = k => layoutCityMarkers([a, b], { k, x: 0, y: 0 }, 0, 160, 160);
+  const layoutAt = k => layoutCityMarkers([a, b], { k, x: 0, y: 0 }, 160, 160);
   assert.equal(layoutAt(3).visible[1].textY, undefined);
   const layout = layoutAt(10);
   assert.deepEqual(hitCityMarker(layout, 70, 50), { id: 'a', badge: a });
@@ -98,26 +98,28 @@ test('放大后分开相邻标注，无群城市可点地名，大群数徽标�
   assert.deepEqual(hitCityMarker(layout, 100, 50), { id: 'b' });
 });
 
-test('市级画布在草稿帧与高清帧及各类 DPR 下缩放映射严格对齐无抽动', () => {
-  const pad = 175;
+test('交互和静止时矢量坐标与标注在整数、分数 DPR 上始终对齐', () => {
   const w = 1322, h = 1283;
-  const cached = { x: -420.5, y: -310.25, k: 4.2 };
-  const current = { x: -612.8, y: -488.6, k: 5.75 };
-  const mapPoints = [[0, 0], [480, 350], [898, 682], [213.4, 512.7]];
-
-  for (const d of [0.8, 1, 1.25, 1.5, 1.75, 2]) {
-    const bw = Math.ceil(w * d);
-    const bh = Math.ceil(h * d);
-    const { tx, ty, sx, sy } = computeCityCanvasTransform(cached, current, pad, w, h, d, bw, bh);
-    for (const [mx, my] of mapPoints) {
-      // paintCityFrame 将地图点 (mx, my) 绘制在位图像素 ((mx*k0 + x0 + pad)*d, (my*k0 + y0 + pad)*d)
-      const bx = (mx * cached.k + cached.x + pad) * d;
-      const by = (my * cached.k + cached.y + pad) * d;
-      // 固定 CSS 逻辑盒 w*h 将位图像素线性映射到本地 CSS 坐标，再应用 translate3d + scale(sx, sy)
-      const screenX = tx + (bx * (w / bw)) * sx;
-      const screenY = ty + (by * (h / bh)) * sy;
-      assert.ok(Math.abs(screenX - (current.x + mx * current.k)) < 1e-9, `DPR=${d} X 偏差`);
-      assert.ok(Math.abs(screenY - (current.y + my * current.k)) < 1e-9, `DPR=${d} Y 偏差`);
+  const transform = { x: -612.8, y: -488.6, k: 5.75 };
+  const marker = { id: 'a', x: 213.4, y: 210.7, name: '甲地', count: 0 };
+  const model = { w, h, regions: [], borders: [], markers: [marker] };
+  for (const d of [0.8, 1, 1.25, 1.5, 1.75, 2, 3]) {
+    for (const settled of [false, true]) {
+      const matrices = [];
+      const canvas = { width: Math.round(w * d), height: Math.round(h * d) };
+      const ctx = {
+        canvas, setTransform(...args) { matrices.push(args); }, resetTransform() {},
+        clearRect() {}, strokeText() {}, fillText() {}
+      };
+      const layout = paintCityFrame(ctx, model, { transform, colors: {}, level: 1, settled });
+      const [[kx, , , ky, tx, ty], [dx, , , dy]] = matrices;
+      const x = (marker.x * kx + tx) / dx;
+      const y = (marker.y * ky + ty) / dy;
+      assert.ok(Math.abs(x - layout.visible[0].x) < 1e-9);
+      assert.ok(Math.abs(y - layout.visible[0].textY) < 1e-9);
+      assert.equal(hitCityMarker(layout, x, y).id, marker.id);
+      assert.equal(dx, canvas.width / w);
+      assert.equal(dy, canvas.height / h);
     }
   }
 });

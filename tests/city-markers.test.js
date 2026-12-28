@@ -11,7 +11,7 @@ test('跨行碰撞保留优先级，恰好相接的徽标可同时点击', () =>
       { id: 'b', name: '乙', x: 20, y: 0.25, count: 3 },
       { id: 'c', name: '丙', x: 20, y: 5.75, count: 1 }
     ];
-    const layout = layoutCityMarkers(markers, { k: 4, x: 0, y: edge }, 0, 160, 160, 1);
+    const layout = layoutCityMarkers(markers, { k: 4, x: 0, y: edge }, 160, 160, 1);
     assert.deepEqual(layout.visible.map(m => m.marker.id), ['a', 'c']);
     assert.equal(hitCityMarker(layout, 80, edge - 1).badge.id, 'a');
     assert.equal(hitCityMarker(layout, 80, edge + 23).badge.id, 'c');
@@ -33,7 +33,7 @@ test('连续绘制的边界转角一致，隐藏的地名不留下引线或命�
   };
   const model = {
     regions: [{ id: 'a', bounds: [0, 0, 40, 40], d: 'M0,0 40,0 40,40Z' }],
-    districts: new Map(), borders: [], pad: 0, w: 160, h: 160, density: 1,
+    districts: new Map(), borders: [], w: 160, h: 160,
     markers: [
       { id: 'a', name: '甲地', x: 20, y: 20, count: 0 },
       { id: 'hk', name: '香港', x: 21, y: 20, count: 0, dx: 6, dy: 4 }

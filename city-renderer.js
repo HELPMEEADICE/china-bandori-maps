@@ -1,4 +1,4 @@
-// 同一条路径供底图、局部重绘和点击命中使用，缩放和 resize 不重复解析。
+// 同一条路径供底图和点击命中使用，缩放时不重复解析。
 const mapPaths = new WeakMap();
 function regionPath(region) {
   if (!mapPaths.has(region)) mapPaths.set(region, new Path2D(region.d));
@@ -16,8 +16,8 @@ function districtsVisible(parentId, level) {
 }
 
 // 标注位置与命中范围统一用画布的逻辑像素。先放群数，再在上下两侧尝试地名。
-function layoutCityMarkers(markers, transform, pad, width, height, level) {
-  const scale = Math.min(1, Math.max(0.85, transform.k / 3));
+function layoutCityMarkers(markers, transform, width, height, level) {
+  // 固定屏幕字号，避免缩放时逐帧重新生成数百个不同大小的汉字字形。
   // 徽标和地名的高度最多 28px。按 32px 分行，仅检查本行和跨行的矩形。
   const occupied = new Map();
   function reserve(x, y, halfWidth, halfHeight) {
@@ -45,21 +45,21 @@ function layoutCityMarkers(markers, transform, pad, width, height, level) {
     const start = visible.length;
     for (const marker of markers) {
       if (!!marker.parentId !== district || (district && !districtsVisible(marker.parentId, level))) continue;
-      const x = marker.x * transform.k + transform.x + pad, y = marker.y * transform.k + transform.y + pad;
+      const x = marker.x * transform.k + transform.x, y = marker.y * transform.k + transform.y;
       if (x < -40 || x > width + 40 || y < -40 || y > height + 40) continue;
-      const radius = marker.count ? (marker.count > 99 ? 13 : district ? 9 : 11) * scale : 0;
+      const radius = marker.count ? (marker.count > 99 ? 13 : district ? 9 : 11) : 0;
       if (radius && !reserve(x, y, radius + 1, radius + 1)) continue;
-      visible.push({ marker, x, y, radius, halfWidth: (marker.name.length * 6 + 3) * scale });
+      visible.push({ marker, x, y, radius, halfWidth: marker.name.length * 6 + 3 });
     }
     for (let i = start; i < visible.length; i++) {
       const m = visible[i];
-      const offset = m.radius + 10 * scale;
+      const offset = m.radius + 10;
       const y = m.radius ? m.y + offset : m.y;
-      if (reserve(m.x, y, m.halfWidth, 8.5 * scale)) m.textY = y;
-      else if (m.radius && reserve(m.x, m.y - offset, m.halfWidth, 8.5 * scale)) m.textY = m.y - offset;
+      if (reserve(m.x, y, m.halfWidth, 8.5)) m.textY = y;
+      else if (m.radius && reserve(m.x, m.y - offset, m.halfWidth, 8.5)) m.textY = m.y - offset;
     }
   }
-  return { visible, scale };
+  return { visible };
 }
 
 function hitCityMarker(layout, x, y) {
@@ -68,19 +68,19 @@ function hitCityMarker(layout, x, y) {
     if (m.radius && dx * dx + (y - m.y) ** 2 <= (m.radius + 1) ** 2) {
       return { id: m.marker.id, badge: m.marker };
     }
-    if (m.textY !== undefined && Math.abs(dx) <= m.halfWidth && Math.abs(y - m.textY) <= 8 * layout.scale) {
+    if (m.textY !== undefined && Math.abs(dx) <= m.halfWidth && Math.abs(y - m.textY) <= 8) {
       return { id: m.marker.id };
     }
   }
 }
 
-function drawCityMarkers(ctx, layout, colors, transform) {
-  const { visible, scale } = layout;
+function drawCityMarkers(ctx, layout, colors, transform, moving) {
+  const { visible } = layout;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 1.5 * scale;
-  ctx.font = `700 ${10 * scale}px ${colors.font}`;
+  ctx.lineWidth = 1.5;
+  ctx.font = `700 10px ${colors.font}`;
   for (const { marker, x, y, radius } of visible) {
     if (marker.dx || marker.dy) {
       ctx.strokeStyle = colors.primary;
@@ -100,31 +100,44 @@ function drawCityMarkers(ctx, layout, colors, transform) {
     ctx.fillStyle = marker.parentId ? colors.primary : colors.onPrimary;
     ctx.fillText(marker.count > 99 ? '99+' : marker.count, x, y + 0.5);
   }
-  ctx.font = `600 ${12 * scale}px ${colors.font}`;
+  ctx.font = `600 12px ${colors.font}`;
   ctx.strokeStyle = colors.border;
-  ctx.lineWidth = 3 * scale;
+  ctx.lineWidth = 3;
   ctx.fillStyle = colors.text;
   for (const { marker, x, textY } of visible) {
     if (textY === undefined) continue;
-    ctx.strokeText(marker.name, x, textY);
+    if (moving) {
+      // 复用浏览器缓存的字形绘制外沿，避免首次缩放时逐个计算汉字的描边路径。
+      ctx.fillStyle = colors.border;
+      ctx.fillText(marker.name, x - 1.25, textY);
+      ctx.fillText(marker.name, x + 1.25, textY);
+      ctx.fillText(marker.name, x, textY - 1.25);
+      ctx.fillText(marker.name, x, textY + 1.25);
+      ctx.fillStyle = colors.text;
+    } else {
+      ctx.strokeText(marker.name, x, textY);
+    }
     ctx.fillText(marker.name, x, textY);
   }
 }
 
-// Worker 与本地文件模式共用同一套绘制逻辑，返回实际画出的标注以便准确命中。
+// 画布始终与视口等大，几何与标注分开变换。地名和数字保持屏幕字号，不随位图拉伸。
 function paintCityFrame(ctx, model, frame) {
-  const { regions, borders, markers, pad, w, h } = model;
+  const { regions, borders, markers, w, h } = model;
   const { transform, colors, selectedId, level } = frame;
-  const density = frame.density || model.density;
   const { canvas } = ctx;
   const { x, y, k } = transform;
-  const left = (-x - pad) / k, top = (-y - pad) / k;
+  const dx = canvas.width / w, dy = canvas.height / h;
+  const left = -x / k, top = -y / k;
+  // 手势中使用单物理像素的抗锯齿细线，省界加粗。保持原生分辨率和完整路径。
+  const moving = frame.settled === false;
+  const hairline = 0.99 / (k * Math.max(dx, dy));
   const right = left + w / k, bottom = top + h / k;
   const inView = region => intersects(region, left, top, right, bottom);
 
   ctx.resetTransform();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.setTransform(k * density, 0, 0, k * density, (x + pad) * density, (y + pad) * density);
+  ctx.setTransform(k * dx, 0, 0, k * dy, x * dx, y * dy);
   // 标注会把连接方式改成圆角。每帧固定使用斜角，避免首帧尖刺和重复细分边界拐角。
   ctx.lineJoin = 'bevel';
 
@@ -137,7 +150,7 @@ function paintCityFrame(ctx, model, frame) {
     else ctx.rect(850, 540, 96, 150);
     ctx.stroke();
     ctx.fillStyle = colors.insetText || colors.text;
-    ctx.font = `500 ${11}px ${colors.font}`;
+    ctx.font = `500 11px ${colors.font}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText('南海诸岛', 898, 682);
@@ -155,7 +168,7 @@ function paintCityFrame(ctx, model, frame) {
       // 区县与市界的简化精度不同，沿底图市界裁切，避免覆盖邻市。
       ctx.save();
       ctx.clip(path);
-      ctx.lineWidth = 0.9 / k;
+      ctx.lineWidth = moving ? hairline : 0.9 / k;
       ctx.strokeStyle = colors.border;
       for (const district of children) {
         if (!inView(district)) continue;
@@ -175,25 +188,37 @@ function paintCityFrame(ctx, model, frame) {
       ctx.stroke(path);
       ctx.strokeStyle = colors.border;
     } else {
-      ctx.lineWidth = (children ? 2 : 1.25) / k;
+      ctx.lineWidth = moving ? hairline : (children ? 2 : 1.25) / k;
       ctx.stroke(path);
     }
   }
   function strokeProvince(province) {
+    const path = regionPath(province);
     if (province.id === 'han') {
       // 仅对海南本岛区域绘制粗省界，保留南海插图内的岛礁清晰度。
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 848, 700);
       ctx.clip();
-      ctx.stroke(regionPath(province));
-      ctx.restore();
-    } else {
-      ctx.stroke(regionPath(province));
     }
+    ctx.stroke(path);
+    if (moving && province.id !== selectedId) {
+      // 用紧邻的细线区分省界和市界，避免在每帧对整条复杂轮廓做宽描边。
+      const px = 1 / (k * dx), py = 1 / (k * dy);
+      ctx.translate(px, 0);
+      ctx.stroke(path);
+      ctx.translate(-2 * px, 0);
+      ctx.stroke(path);
+      ctx.translate(px, py);
+      ctx.stroke(path);
+      ctx.translate(0, -2 * py);
+      ctx.stroke(path);
+      ctx.translate(0, py);
+    }
+    if (province.id === 'han') ctx.restore();
   }
   // 相邻省份共用边界。最后再描选中省份，避免后画的普通边界盖住部分高亮。
-  ctx.lineWidth = 2.875 / k;
+  ctx.lineWidth = moving ? hairline : 2.875 / k;
   ctx.strokeStyle = colors.border;
   let selectedProvince;
   for (const province of borders) {
@@ -202,76 +227,19 @@ function paintCityFrame(ctx, model, frame) {
     else strokeProvince(province);
   }
   if (selectedProvince) {
+    ctx.lineWidth = 2.875 / k;
     ctx.strokeStyle = colors.primary;
     strokeProvince(selectedProvince);
   }
-  ctx.setTransform(density, 0, 0, density, 0, 0);
-  const layout = layoutCityMarkers(markers, transform, pad, w, h, level);
-  // 隐藏的地名无需传回主线程，也不应留下指向港澳的孤立引线。
+  ctx.setTransform(dx, 0, 0, dy, 0, 0);
+  const layout = layoutCityMarkers(markers, transform, w, h, level);
+  // 隐藏的地名不响应点击，也不留下指向港澳的孤立引线。
   layout.visible = layout.visible.filter(m => m.radius || m.textY !== undefined);
-  drawCityMarkers(ctx, layout, colors, transform);
+  drawCityMarkers(ctx, layout, colors, transform, moving);
   ctx.resetTransform();
   return layout;
 }
 
-// 根据当前缓存帧的像素密度和实际位图尺寸，计算在固定逻辑尺寸 CSS 盒子上的精确屏幕变换。
-// 这样无论渲染草稿帧 (draftDensity) 还是高清帧 (density)，同一地图点在屏幕上的位置始终严格一致。
-function computeCityCanvasTransform(cachedTransform, currentTransform, pad, w, h, density, pixelWidth, pixelHeight) {
-  const bw = pixelWidth || Math.ceil(w * density);
-  const bh = pixelHeight || Math.ceil(h * density);
-  const ratio = currentTransform.k / cachedTransform.k;
-  const sx = ratio * (bw / (w * density));
-  const sy = ratio * (bh / (h * density));
-  const tx = currentTransform.x - (cachedTransform.x + pad) * ratio;
-  const ty = currentTransform.y - (cachedTransform.y + pad) * ratio;
-  return { tx, ty, sx, sy, ratio };
-}
-
 if (typeof module !== 'undefined') {
-  module.exports = { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, computeCityCanvasTransform };
-} else if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  // OffscreenCanvas 无法继承页面的 @font-face。先用系统字体绘制，字体就绪后再刷新。
-  if (self.fonts && typeof FontFace !== 'undefined') {
-    const font = new FontFace('Noto Sans SC', 'url("./vendor/noto-sans-sc.woff2")', { weight: '100 900' });
-    font.load().then(loaded => {
-      self.fonts.add(loaded);
-      self.postMessage({ fontReady: true });
-    }).catch(() => { /* 字体不可用时继续使用系统字体。 */ });
-  }
-
-  let model, fullCtx, draftCtx;
-  self.onmessage = ({ data }) => {
-    if (data.addDistricts) {
-      for (const [parentId, rows] of data.addDistricts) {
-        model.districts.set(parentId, rows);
-      }
-      model.markers = data.markers;
-      return;
-    }
-    if (data.districts) {
-      model.districts = data.districts;
-      model.markers = data.markers;
-      // 刷新群数时沿用已解析的市界、画布和字体。
-      model.regions.forEach((region, i) => { region.count = data.counts[i]; });
-      return;
-    }
-    if (data.model) {
-      model = data.model;
-      const fullCanvas = new OffscreenCanvas(Math.ceil(model.w * model.density), Math.ceil(model.h * model.density));
-      fullCtx = fullCanvas.getContext('2d');
-      const draftDensity = model.draftDensity || model.density;
-      if (draftDensity < model.density) {
-        const draftCanvas = new OffscreenCanvas(Math.ceil(model.w * draftDensity), Math.ceil(model.h * draftDensity));
-        draftCtx = draftCanvas.getContext('2d');
-      } else {
-        draftCtx = fullCtx;
-      }
-      return;
-    }
-    const useDraft = data.density && model.draftDensity && data.density < model.density && draftCtx;
-    const ctx = useDraft ? draftCtx : fullCtx;
-    const layout = paintCityFrame(ctx, model, data);
-    const bitmap = ctx.canvas.transferToImageBitmap();
-    self.postMessage({ bitmap, layout }, [bitmap]);
-  };
+  module.exports = { intersects, layoutCityMarkers, hitCityMarker, districtsVisible, paintCityFrame };
 }
