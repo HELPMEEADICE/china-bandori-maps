@@ -290,7 +290,11 @@ function selectRegion(region, globalSearch = false) {
   const back = document.getElementById('showProvinceBtn');
   const parent = parentRegion(region);
   back.hidden = !parent;
-  if (parent) back.textContent = `返回${parent.name}`;
+  if (parent) {
+    const label = `返回${parent.name}`;
+    back.setAttribute('aria-label', label);
+    back.title = label;
+  }
   document.getElementById('groupList').scrollTop = 0;
   // 移动端输入时自动进入全局搜索，保留当前工具栏的滚动位置。
   if (!globalSearch) document.querySelector('.selected-card-content').scrollTop = 0;

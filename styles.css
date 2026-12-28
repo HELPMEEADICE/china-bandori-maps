@@ -735,8 +735,7 @@ md-outlined-select:not(:defined) { height: 56px; }
 .detail-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -744,7 +743,17 @@ md-outlined-select:not(:defined) { height: 56px; }
   margin: 0;
 }
 
-#showProvinceBtn, .bubble-details {
+#showProvinceBtn {
+  flex: none;
+  margin-inline-start: -8px;
+  --md-icon-button-icon-color: var(--md-sys-color-on-surface);
+}
+
+#showProvinceBtn[hidden] {
+  display: none;
+}
+
+.bubble-details {
   flex: none;
   cursor: pointer;
   color: var(--md-sys-color-primary);
@@ -757,7 +766,7 @@ md-outlined-select:not(:defined) { height: 56px; }
   font-weight: 600;
 }
 
-#showProvinceBtn:hover, .bubble-details:hover {
+.bubble-details:hover {
   color: var(--md-sys-color-on-primary-container);
 }
 
