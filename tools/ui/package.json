@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild entry.js --bundle --format=iife --target=es2020 --supported:template-literal=false --minify --outfile=../../vendor/map-ui.min.js"
+    "build": "esbuild map-core=core.js map-ui=entry.js --bundle --format=iife --target=es2020 --supported:template-literal=false --minify --outdir=../../vendor --entry-names=[name].min"
   },
   "dependencies": {
     "@material/web": "2.5.0",

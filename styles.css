@@ -6,6 +6,13 @@
 }
 
 @font-face {
+  font-family: "Noto Sans SC UI";
+  src: url("./vendor/noto-sans-sc-ui.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Noto Sans SC";
   src: url("./vendor/noto-sans-sc.woff2") format("woff2");
   font-weight: 100 900;
@@ -42,7 +49,7 @@
   --md-sys-color-shadow: #000000;
 
   /* Typography */
-  --map-font: "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --map-font: "Noto Sans SC UI", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --md-ref-typeface-plain: "Roboto", var(--map-font);
   --md-ref-typeface-brand: var(--md-ref-typeface-plain);
 
@@ -157,6 +164,55 @@ body {
   pointer-events: none;
 }
 
+/* Material 组件升级前隐藏弹窗与菜单内容，按控件实际尺寸预留位置。 */
+md-dialog:not(:defined),
+md-outlined-select:not(:defined) > * {
+  display: none;
+}
+
+:is(md-filled-button, md-filled-tonal-button, md-outlined-button, md-switch, md-filter-chip, md-outlined-text-field, md-outlined-select):not(:defined) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 22px;
+  font-size: 14px;
+  border-radius: 999px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+md-filled-button:not(:defined) {
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+}
+
+:is(md-outlined-button, md-filter-chip:not([selected])):not(:defined) {
+  outline: 1px solid var(--md-sys-color-outline);
+  outline-offset: -1px;
+  background: transparent;
+}
+
+md-switch:not(:defined) { width: 52px; height: 32px; }
+.intro-action-btn:not(:defined) { height: 32px; padding: 0 12px; }
+.side-toggle-btn.mobile-inside:not(:defined) { padding: 0 4px; font-size: 13px; }
+md-filter-chip:not(:defined) { height: 32px; padding: 0 16px; border-radius: 8px; }
+#globalSearchBtn:not(:defined) { padding: 0 14px; }
+md-filter-chip[selected]:not(:defined)::before { content: '✓'; }
+:is(md-filter-chip, md-outlined-text-field, md-outlined-select):not(:defined)::after { content: attr(label); }
+
+:is(md-outlined-text-field, md-outlined-select):not(:defined) {
+  height: 44px;
+  padding: 0 16px;
+  justify-content: flex-start;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 12px;
+  background: transparent;
+}
+
+md-outlined-select:not(:defined) { height: 56px; }
+
 .seo-header {
   position: absolute;
   width: 1px;
@@ -203,6 +259,14 @@ body {
 
 #mapViewport, #tooltip, .map-bubble {
   font-family: var(--map-font);
+}
+
+#mapViewport canvas.city-layer, .map-bubble-scroll {
+  font-family: "Noto Sans SC", var(--map-font);
+}
+
+.group-item, .calendar-event-list {
+  font-family: "Roboto", "Noto Sans SC", var(--map-font);
 }
 
 #mapViewport {
@@ -1085,6 +1149,16 @@ body {
   --md-dialog-container-color: var(--md-sys-color-surface-container-high);
 }
 
+/* Material 的遮罩位于原生 dialog 外，打开时须盖过地图面板与页脚。 */
+.md3-dialog[open] {
+  display: block;
+  z-index: 100;
+}
+
+.calendar-dialog:has(+ .poster-dialog[open]) {
+  display: none;
+}
+
 .calendar-dialog,
 .poster-dialog {
   --md-dialog-container-max-width: min(92vw, 760px);
@@ -1353,7 +1427,7 @@ body {
 
 /* ================== 响应式适配 ================== */
 @media (max-width: 900px), (max-width: 1024px) and (max-height: 500px) {
-  #tooltip { display: none; }
+  #tooltip, #controlCard, #map > .side-toggle-btn { display: none; }
 
   .md3-card {
     width: calc(100vw - 24px);
@@ -1426,6 +1500,8 @@ body {
 
   .calendar-title {
     font-size: 15px;
+    text-align: center;
+    word-break: keep-all;
   }
 
   .mobile-sheet-handle {
@@ -1481,11 +1557,14 @@ body {
   .count-badge text { font-size: 9px; }
 }
 
+@media (max-width: 480px) {
+  .calendar-dot-row { gap: 1px; }
+  .calendar-dot { min-width: 12px; padding: 2px; }
+}
+
 @media (max-width: 420px) {
   #introCard .card-title { font-size: 18px; }
   #introCard .card-body { font-size: 13px; }
-  .calendar-dot-row { gap: 1px; }
-  .calendar-dot { min-width: 12px; padding: 2px; }
 }
 
 @media (max-width: 360px) {

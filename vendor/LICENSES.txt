@@ -1,5 +1,5 @@
 index.html includes SVG paths from Material Symbols Outlined (Google) and GitHub Octicons.
-map-ui.min.js bundles the Material Web components and D3 modules imported in tools/ui/entry.js.
+map-ui.min.js bundles Material Web components from tools/ui/entry.js. map-core.min.js bundles D3 modules from tools/ui/core.js.
 
 @material-symbols/svg-400 0.51.0
 ----------------------------

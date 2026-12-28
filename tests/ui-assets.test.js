@@ -18,10 +18,15 @@ test('图标在页面中都有 SVG 路径，无需字体连字或外部图片', 
   for (const id of icons) assert.ok(ids.has(id), id);
 });
 
-test('双击打开时可在应用启动前加载所有用到的 Material 组件', () => {
+test('地图可独立启动，双击打开也能加载全部 Material 组件', () => {
   const scripts = [...html.matchAll(/<script defer src="([^"?]+)/g)].map(match => match[1]);
   const entry = './vendor/map-ui.min.js';
-  assert.ok(scripts.includes(entry) && scripts.indexOf(entry) < scripts.indexOf('./app.js'));
+  const app = scripts.indexOf('./app.js');
+  for (const dependency of ['./vendor/map-core.min.js', './provinces-data.js', './group-data.js']) {
+    assert.ok(scripts.includes(dependency) && scripts.indexOf(dependency) < app, dependency);
+  }
+  assert.ok(scripts.indexOf(entry) > app);
+  new Script(read('./vendor/map-core.min.js'));
   const bundle = read(entry);
   new Script(bundle); // file:// 下不能依赖外部模块导入。
   const markup = [html, read('app.js'), read('calendar.js')].join('\n');
