@@ -117,8 +117,10 @@ const Utils = {
 // ==========================================
 // 3. UI 与 DOM 操作 (UI Layer)
 // ==========================================
-const pinyinCollator = new Intl.Collator('zh-CN-u-co-pinyin');
-const zhCollator = new Intl.Collator('zh-CN');
+// 延迟创建中文排序器，避免首屏同步初始化 ICU 拼音表。
+let _pinyinCollator, _zhCollator;
+const getPinyinCollator = () => (_pinyinCollator ??= new Intl.Collator('zh-CN-u-co-pinyin'));
+const getZhCollator = () => (_zhCollator ??= new Intl.Collator('zh-CN'));
 const copyResetTimers = new WeakMap();
 
 function clampMobileSheetHeight(height) {
@@ -374,13 +376,13 @@ function getFilteredSortedRows(rows) {
   const sortStrategies = {
     time_desc: (a, b) => (b._ts || 0) - (a._ts || 0),
     time_asc: (a, b) => (a._ts || 0) - (b._ts || 0),
-    name_asc: (a, b) => pinyinCollator.compare(a._nameStr || '', b._nameStr || ''),
-    name_desc: (a, b) => pinyinCollator.compare(b._nameStr || '', a._nameStr || ''),
-    type_asc: (a, b) => pinyinCollator.compare(a._typeText || '', b._typeText || '') || pinyinCollator.compare(a._nameStr || '', b._nameStr || ''),
-    type_desc: (a, b) => pinyinCollator.compare(b._typeText || '', a._typeText || '') || pinyinCollator.compare(a._nameStr || '', b._nameStr || ''),
+    name_asc: (a, b) => getPinyinCollator().compare(a._nameStr || '', b._nameStr || ''),
+    name_desc: (a, b) => getPinyinCollator().compare(b._nameStr || '', a._nameStr || ''),
+    type_asc: (a, b) => getPinyinCollator().compare(a._typeText || '', b._typeText || '') || getPinyinCollator().compare(a._nameStr || '', b._nameStr || ''),
+    type_desc: (a, b) => getPinyinCollator().compare(b._typeText || '', a._typeText || '') || getPinyinCollator().compare(a._nameStr || '', b._nameStr || ''),
     default: (a, b) => {
       if ((b.verified || 0) !== (a.verified || 0)) return (b.verified || 0) - (a.verified || 0);
-      return zhCollator.compare(a._nameStr || '', b._nameStr || '');
+      return getZhCollator().compare(a._nameStr || '', b._nameStr || '');
     }
   };
 
@@ -908,10 +910,15 @@ function createCityLayer(viewport, width, height, fitScale) {
   };
 
   let colors, cached, layout;
-  // 利用切到市级前的几帧分批预热字形，避免第一次显示数百个地名时集中排版。
+  const dx = canvas.width / width, dy = canvas.height / height;
+  // 利用切到市级前的几帧分批预热地名精灵图集，消除首次跨过 3 倍时的集中文字排版卡顿。
   let nextLabel = 0;
   function prepareLabels() {
     if (nextLabel >= markers.length || cached) return;
+    if (typeof prewarmMarkerLabels === 'function') {
+      nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, 2);
+      return;
+    }
     ctx.font = `600 12px ${colors.font}`;
     const deadline = performance.now() + 2;
     do {
@@ -968,6 +975,7 @@ function createCityLayer(viewport, width, height, fitScale) {
       outline: color('outline-variant'), insetText: color('on-surface-variant'),
       font: style.fontFamily
     };
+    nextLabel = 0;
   }
 
   function update(transform, settled) {
@@ -987,9 +995,12 @@ function createCityLayer(viewport, width, height, fitScale) {
 
   refresh();
   if (State.districtData.size) setDistricts();
-  // Canvas 不会在字体就绪时自动重绘。
+  // Canvas 不会在字体就绪时自动重绘，同步重置地名精灵图集以切换至 Noto Sans SC 字形。
   document.fonts?.load('600 12px "Noto Sans SC"', '地图').then(() => {
-    if (!canvas.isConnected || !cached) return;
+    if (!canvas.isConnected) return;
+    if (typeof invalidateMarkerAtlas === 'function') invalidateMarkerAtlas(ctx);
+    nextLabel = 0;
+    if (!cached) return;
     cached = null;
     if (viewportNode.classList.contains('city-mode')) {
       update(d3.zoomTransform(viewportNode), !viewportNode.classList.contains('interacting'));
@@ -1083,6 +1094,8 @@ function createProvinceLayer(svgEl, width, height) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const dx = canvas.width / width, dy = canvas.height / height;
+  const provList = BandoriMap.provinces;
+  const hainan = provinces.get('海南');
   let fill, stroke;
   function update({ x, y, k }) {
     ctx.resetTransform();
@@ -1095,8 +1108,10 @@ function createProvinceLayer(svgEl, width, height) {
     ctx.lineWidth = 1.1;
     const left = -x / k, top = -y / k;
     const right = (width - x) / k, bottom = (height - y) / k;
-    for (const province of BandoriMap.provinces) {
-      if (!boundsIntersect(province, left, top, right, bottom)) continue;
+    for (let i = 0, n = provList.length; i < n; i++) {
+      const province = provList[i];
+      const b = province.bounds;
+      if (b[0] > right || b[2] < left || b[1] > bottom || b[3] < top) continue;
       const path = getProvincePath(province);
       ctx.fill(path);
       ctx.stroke(path);
@@ -1107,7 +1122,7 @@ function createProvinceLayer(svgEl, width, height) {
       ctx.beginPath();
       ctx.rect(850, 540, 96, 150);
       ctx.clip();
-      const islands = getProvincePath(provinces.get('海南'));
+      const islands = getProvincePath(hainan);
       ctx.strokeStyle = fill;
       ctx.lineWidth = 0.65;
       ctx.fill(islands);
@@ -1166,6 +1181,13 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
         cancelZoomAnim();
         node.classList.add('interacting');
         d3.select('#tooltip').style('opacity', 0);
+        document.getElementById('refreshApiBtn')?.classList.remove('show');
+        // 用户主动滚轮放大或双指缩放时提前后台预加载市级地图资源，消除跨 3 倍时的卡顿。
+        if (!citySupportReady && !citySupportPromise &&
+            ((sourceEvent.type === 'wheel' && sourceEvent.deltaY < 0) ||
+             (sourceEvent.touches && sourceEvent.touches.length >= 2))) {
+          ensureCitySupport();
+        }
       }
     })
     .on('zoom', () => {
@@ -1345,7 +1367,11 @@ function renderChinaMap() {
     }
   }
   State.mapViewState = {
-    viewport, zoom, highlight, refreshColors, destroy: () => { zoom.cancelAnim?.(); cityLayer?.destroy(); },
+    viewport, zoom, highlight, refreshColors, destroy: () => {
+      zoom.cancelAnim?.();
+      viewportNode.classList.remove('interacting');
+      cityLayer?.destroy();
+    },
     refreshData() {
       renderProvinceBadges();
       cityLayer?.refreshCounts();
@@ -1628,7 +1654,10 @@ function bindAllStaticEvents() {
     else viewport.call(zoom.scaleBy, factor);
   };
 
-  document.getElementById('zoomInBtn')?.addEventListener('click', () => stepScale(1.35));
+  document.getElementById('zoomInBtn')?.addEventListener('click', () => {
+    if (!citySupportReady && !citySupportPromise) ensureCitySupport();
+    stepScale(1.35);
+  });
   document.getElementById('zoomOutBtn')?.addEventListener('click', () => stepScale(1 / 1.35));
   document.getElementById('resetViewBtn')?.addEventListener('click', () => {
     // 开发者模式连点逻辑

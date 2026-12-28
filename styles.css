@@ -327,7 +327,8 @@ md-outlined-select:not(:defined) { height: 56px; }
   stroke: transparent;
 }
 
-#mapViewport.interacting #mapScale.cached:not(.city-mode) .province:hover:not(.selected) {
+#mapViewport.interacting #mapScale.cached:not(.city-mode) .province:not(.selected) {
+  visibility: hidden;
   fill: transparent !important;
   stroke: transparent;
 }

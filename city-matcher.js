@@ -65,9 +65,7 @@
     }
 
     for (const [province, index] of byProvince) {
-      // 省名也参与分词，避免“陕西安康”拼出“西安”。长地名优先，如“峨眉山市”不能拆出“眉山市”。
-      index.pattern = namePattern([province, ...index.names.keys()]);
-      if (index.schools.size) index.schoolPattern = namePattern([...index.schools.keys()]);
+      index.province = province;
     }
 
     return (row, provinceKey) => {
@@ -87,11 +85,14 @@
       const district = String(row.district || row.district_name || '').trim();
       if (!supplied && index.names.has(district)) return index.names.get(district);
       let text = supplied || [row.name, row.raw_text, row.school, row.school_name].join('\n').toLowerCase().replace(/[ \t　]/g, '');
-      if (!supplied && index.schoolPattern && (row.type === 'school' || /大学|学院/.test(text))) {
-        // 先替换校名，避免把中山大学按“中山”匹配到中山市。
+      if (!supplied && index.schools.size && (row.type === 'school' || /大学|学院/.test(text))) {
+        // 按需编译校名正则；先替换校名，避免把中山大学按“中山”匹配到中山市。
+        index.schoolPattern ??= namePattern([...index.schools.keys()]);
         text = text.replace(index.schoolPattern, word => index.schools.get(word));
       }
 
+      // 省名也参与分词，避免“陕西安康”拼出“西安”。长地名优先，如“峨眉山市”不能拆出“眉山市”。
+      index.pattern ??= namePattern([index.province, ...index.names.keys()]);
       let match = null;
       for (const word of text.match(index.pattern) || []) {
         // 吉林省的“吉林”只在显式城市字段中指代吉林市。
@@ -120,18 +121,17 @@
       const short = name.replace(/(?:新区|区|市)$/, '');
       if (districtAliases.has(short)) index.names.set(short, district);
     }
-    for (const [id, index] of byCity) {
-      index.schools = new Map();
-      for (const school of locations.schools[id] || []) {
-        for (const word of [school.name, ...(school.aliases || [])]) index.schools.set(word.toLowerCase(), school);
-      }
-      if (index.schools.size) index.schoolPattern = namePattern([...index.schools.keys()]);
-    }
-
     return (row, parentId) => {
       const index = byCity.get(parentId);
       if (!index || row.type === 'non-regional') return null;
       index.pattern ??= namePattern([...index.names.keys()]);
+      if (!index.schools) {
+        index.schools = new Map();
+        for (const school of locations.schools[parentId] || []) {
+          for (const word of [school.name, ...(school.aliases || [])]) index.schools.set(word.toLowerCase(), school);
+        }
+        if (index.schools.size) index.schoolPattern = namePattern([...index.schools.keys()]);
+      }
 
       // 市级代码仅限定范围，区级代码可以直接定位。不同来源的明确区县必须一致。
       let match = null;
@@ -176,8 +176,11 @@
       if (schoolsFound.size === 1) {
         const [school] = schoolsFound;
         const campuses = school.campuses || {};
-        const words = Object.keys(campuses);
-        const matches = words.length ? text.match(namePattern(words)) || [] : [];
+        if (school._campusPattern === undefined) {
+          const words = Object.keys(campuses);
+          school._campusPattern = words.length ? namePattern(words) : null;
+        }
+        const matches = school._campusPattern ? text.match(school._campusPattern) || [] : [];
         const targets = new Set(matches.map(name => campuses[name]));
         if (targets.size > 1) return null;
         if (targets.size === 1) return index.names.get(campuses[matches[0]]) || null;
