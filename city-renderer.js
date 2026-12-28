@@ -18,12 +18,24 @@ function districtsVisible(parentId, level) {
 // 标注位置与命中范围统一用画布的逻辑像素。先放群数，再在上下两侧尝试地名。
 function layoutCityMarkers(markers, transform, pad, width, height, level) {
   const scale = Math.min(1, Math.max(0.85, transform.k / 3));
-  const occupied = [];
+  // 徽标和地名的高度最多 28px。按 32px 分行，仅检查本行和跨行的矩形。
+  const occupied = new Map();
   function reserve(x, y, halfWidth, halfHeight) {
     const left = x - halfWidth, right = x + halfWidth;
     const top = y - halfHeight, bottom = y + halfHeight;
-    if (occupied.some(b => left < b.right && right > b.left && top < b.bottom && bottom > b.top)) return false;
-    occupied.push({ left, right, top, bottom });
+    const first = Math.floor(top / 32), last = Math.floor(bottom / 32);
+    for (let row = first; row <= last; row++) {
+      const boxes = occupied.get(row);
+      if (!boxes) continue;
+      for (const b of boxes) {
+        if (left < b.right && right > b.left && top < b.bottom && bottom > b.top) return false;
+      }
+    }
+    const box = { left, right, top, bottom };
+    for (let row = first; row <= last; row++) {
+      if (!occupied.has(row)) occupied.set(row, []);
+      occupied.get(row).push(box);
+    }
     return true;
   }
 
@@ -42,14 +54,9 @@ function layoutCityMarkers(markers, transform, pad, width, height, level) {
     for (let i = start; i < visible.length; i++) {
       const m = visible[i];
       const offset = m.radius + 10 * scale;
-      const offsets = m.radius ? [offset, -offset] : [0];
-      for (const dy of offsets) {
-        const y = m.y + dy;
-        if (reserve(m.x, y, m.halfWidth, 8.5 * scale)) {
-          m.textY = y;
-          break;
-        }
-      }
+      const y = m.radius ? m.y + offset : m.y;
+      if (reserve(m.x, y, m.halfWidth, 8.5 * scale)) m.textY = y;
+      else if (m.radius && reserve(m.x, m.y - offset, m.halfWidth, 8.5 * scale)) m.textY = m.y - offset;
     }
   }
   return { visible, scale };
@@ -118,6 +125,8 @@ function paintCityFrame(ctx, model, frame) {
   ctx.resetTransform();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(k * density, 0, 0, k * density, (x + pad) * density, (y + pad) * density);
+  // 标注会把连接方式改成圆角。每帧固定使用斜角，避免首帧尖刺和重复细分边界拐角。
+  ctx.lineJoin = 'bevel';
 
   // 南海诸岛插图边框与文字（在视口内时绘制，避免依赖隐藏的 SVG 层）
   if (850 <= right && 946 >= left && 540 <= bottom && 690 >= top) {
@@ -189,6 +198,8 @@ function paintCityFrame(ctx, model, frame) {
   }
   ctx.setTransform(density, 0, 0, density, 0, 0);
   const layout = layoutCityMarkers(markers, transform, pad, w, h, level);
+  // 隐藏的地名无需传回主线程，也不应留下指向港澳的孤立引线。
+  layout.visible = layout.visible.filter(m => m.radius || m.textY !== undefined);
   drawCityMarkers(ctx, layout, colors, transform);
   ctx.resetTransform();
   return layout;
