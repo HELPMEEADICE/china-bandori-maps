@@ -94,9 +94,23 @@ async function checkDesktop() {
   });
   await page.goto('http://map.test/');
   await checkBadges(page);
-  for (const resource of ['/cities-data.js', '/local-data.js', '/vendor/noto-sans-sc.woff2']) {
+  for (const resource of ['/cities-data.js', '/local-data.js', '/calendar.js', '/vendor/noto-sans-sc.woff2']) {
     assert.ok(!paths.has(resource), '首屏提前加载了 ' + resource);
   }
+  await page.locator('.count-badge[aria-label^="台湾"]').click();
+  await page.waitForSelector('#badgeBubble.open .map-bubble-item');
+  const twCopy = await page.locator('#badgeBubble .map-bubble-item').first().getAttribute('data-copy');
+  assert.match(decodeURIComponent(twCopy || ''), /^https:\/\/discord\.gg\//, '气泡应提取并支持复制链接群');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('badgeBubble').classList.contains('open'));
+  await page.locator('#overseasToggleBtn').click();
+  assert.equal(await page.evaluate(() => State.selectedRegion?.name), '海外');
+  await page.locator('#overseasToggleBtn').click();
+  assert.equal(await page.evaluate(() => State.selectedRegion), null, '再次点击国外按钮应切回全国汇总');
+  await page.locator('#calendarToggleBtn').click();
+  await page.waitForSelector('#calendarModal[open] .calendar-cell[data-date]');
+  await page.locator('#calendarModalClose').click();
+  await page.locator('#calendarModal').waitFor({ state: 'hidden' });
   await page.locator('#searchInput input').fill('四川');
   await page.waitForFunction(() => State.globalSearchEnabled && citySupportReady);
   releaseApi();
@@ -154,6 +168,9 @@ async function checkDesktop() {
   await page.evaluate(() => new Promise(requestAnimationFrame));
   assert.equal(await provinceWidth(page), width, '拖动时省界线宽发生变化');
   await page.mouse.up();
+  await page.setViewportSize({ width: 1280, height: 550 });
+  await page.waitForFunction(() => State.mapViewState.height === 550);
+  await checkBadges(page);
   await page.close();
 }
 

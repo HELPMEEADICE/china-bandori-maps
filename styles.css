@@ -374,6 +374,10 @@ md-outlined-select:not(:defined) { height: 56px; }
   stroke-width: 1.8;
 }
 
+#han.province.selected {
+  stroke-width: 1;
+}
+
 .map-inset {
   pointer-events: none;
   fill: var(--md-sys-color-on-surface-variant);
@@ -553,7 +557,8 @@ md-outlined-select:not(:defined) { height: 56px; }
 
 .intro-card-content {
   width: var(--intro-expanded-width);
-  max-height: calc(100vh - 144px);
+  max-height: calc(100vh - 168px);
+  max-height: calc(100dvh - 168px);
   padding: 16px 18px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -1138,6 +1143,21 @@ md-outlined-select:not(:defined) { height: 56px; }
   background: var(--md-sys-color-surface-container-highest);
 }
 
+.map-bubble-item[data-empty="true"] {
+  cursor: default;
+}
+
+.map-bubble-item[data-empty="true"]:hover {
+  background: var(--md-sys-color-surface);
+}
+
+.map-bubble-more {
+  padding: 2px 4px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
 .bubble-name-wrap {
   overflow: hidden;
   white-space: nowrap;
@@ -1162,6 +1182,13 @@ md-outlined-select:not(:defined) { height: 56px; }
   font-size: 14px;
   font-weight: 700;
   color: var(--md-sys-color-primary);
+  word-break: break-all;
+}
+
+.bubble-id.link-like {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 @keyframes bubbleMarquee {
@@ -1274,6 +1301,7 @@ md-outlined-select:not(:defined) { height: 56px; }
 .calendar-cell {
   min-width: 0;
   padding-inline: 0;
+  font-family: inherit;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface);
   cursor: pointer;
@@ -1358,6 +1386,7 @@ md-outlined-select:not(:defined) { height: 56px; }
   position: relative;
   text-align: left;
   width: 100%;
+  font-family: inherit;
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 16px;
   background: var(--md-sys-color-surface-container-low);

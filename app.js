@@ -104,6 +104,27 @@ const Utils = {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
 
+  copyText: async (text) => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // file:// 或非 HTTPS 环境下回退到 execCommand 复制。
+      }
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    area.remove();
+    return ok;
+  },
+
   // 防抖函数，用于 resize
   debounce: (fn, delay) => {
     let timer;
@@ -720,6 +741,7 @@ function showMapBubble(region, anchorX, anchorY) {
     bubble.style.height = `${startRect.height}px`;
   }
 
+  const moreCount = rows.length - 12;
   bubble.innerHTML = `
     <md-elevation></md-elevation>
     <div class="map-bubble-scroll">
@@ -727,12 +749,21 @@ function showMapBubble(region, anchorX, anchorY) {
         <span>${Utils.escapeHTML(region.name)} · ${rows.length} 个群</span>
         <button type="button" class="bubble-details">查看详情</button>
       </div>
-      ${rows.slice(0, 12).map(item => `
-        <article class="map-bubble-item" data-copy="${encodeURIComponent(String(item.info || ''))}" title="点击复制群号">
+      ${rows.slice(0, 12).map(item => {
+        const detectedUrl = Utils.extractUrl(item);
+        const rawInfo = detectedUrl || item.info || '';
+        const displayInfo = rawInfo || '无联系方式';
+        const itemAttrs = rawInfo
+          ? `data-copy="${encodeURIComponent(String(rawInfo))}" title="${detectedUrl ? '点击复制链接' : '点击复制群号'}"`
+          : 'data-empty="true" title="暂无联系方式"';
+        return `
+        <article class="map-bubble-item" ${itemAttrs}>
           <div class="bubble-name-wrap"><span class="bubble-name">${Utils.escapeHTML(item.name || '未命名')}</span></div>
-          <div class="bubble-id">${Utils.escapeHTML(String(item.info || '无群号'))}</div>
+          <div class="bubble-id${detectedUrl ? ' link-like' : ''}">${Utils.escapeHTML(String(displayInfo))}</div>
         </article>
-      `).join('')}
+      `;
+      }).join('')}
+      ${moreCount > 0 ? `<div class="map-bubble-more">还有 ${moreCount} 个群，点击上方“查看详情”</div>` : ''}
     </div>
   `;
 
@@ -1252,8 +1283,10 @@ function renderChinaMap() {
   const card = document.getElementById('selectedCard');
   const mobile = Utils.isMobileViewport();
   const compactDesktop = !mobile && State.compactMap;
+  const footer = document.getElementById('siteFooter');
+  const footerGap = !mobile && footer && !footer.classList.contains('site-footer-hidden') ? 36 : 0;
   const visibleHeight = mobile ? Math.max(h * 0.36, card.offsetTop)
-    : compactDesktop ? Math.max(h * 0.5, document.getElementById('controlCard').offsetTop) : h;
+    : compactDesktop ? Math.max(h * 0.5, document.getElementById('controlCard').offsetTop) : Math.max(h * 0.5, h - footerGap);
   const visibleWidth = compactDesktop ? card.offsetLeft : w;
   const centerX = visibleWidth / 2;
   // 宽屏按两边面板之间的空间容纳所有省级徽标，保留地图边缘可拖动的余量。
@@ -1580,22 +1613,21 @@ function bindAllStaticEvents() {
     const text = decodeURIComponent(trigger.getAttribute('data-copy') || '');
     if (!text) return;
 
-    try {
-      await navigator.clipboard.writeText(text);
-      const targetEl = trigger.querySelector('.bubble-id') || trigger;
-      if (targetEl.dataset.origText === undefined) {
-        targetEl.dataset.origText = targetEl.textContent;
+    const copied = await Utils.copyText(text);
+    if (!copied) return;
+    const targetEl = trigger.querySelector('.bubble-id') || trigger;
+    if (targetEl.dataset.origText === undefined) {
+      targetEl.dataset.origText = targetEl.textContent;
+    }
+    clearTimeout(copyResetTimers.get(targetEl));
+    targetEl.textContent = '已复制';
+    copyResetTimers.set(targetEl, setTimeout(() => {
+      if (targetEl.dataset.origText !== undefined) {
+        targetEl.textContent = targetEl.dataset.origText;
+        delete targetEl.dataset.origText;
       }
-      clearTimeout(copyResetTimers.get(targetEl));
-      targetEl.textContent = '已复制';
-      copyResetTimers.set(targetEl, setTimeout(() => {
-        if (targetEl.dataset.origText !== undefined) {
-          targetEl.textContent = targetEl.dataset.origText;
-          delete targetEl.dataset.origText;
-        }
-        copyResetTimers.delete(targetEl);
-      }, 900));
-    } catch (err) {}
+      copyResetTimers.delete(targetEl);
+    }, 900));
   });
 
   // 2. 列表工具栏
@@ -1776,8 +1808,10 @@ function bindAllStaticEvents() {
     }
 
     if (refreshBtn) {
-      const nextLeft = `${Math.min(Math.max(8, window.innerWidth - 120), e.clientX + 8)}px`;
-      const nextTop = `${Math.min(Math.max(8, window.innerHeight - 48), e.clientY + 8)}px`;
+      const btnW = refreshBtn.offsetWidth || 128;
+      const btnH = refreshBtn.offsetHeight || 44;
+      const nextLeft = `${Math.min(Math.max(8, window.innerWidth - btnW - 8), e.clientX + 8)}px`;
+      const nextTop = `${Math.min(Math.max(8, window.innerHeight - btnH - 8), e.clientY + 8)}px`;
       const wasOpen = refreshBtn.classList.contains('show');
 
       if (!wasOpen) refreshBtn.classList.add('instant-place');
@@ -1793,6 +1827,11 @@ function bindAllStaticEvents() {
     }
   }, true);
   document.addEventListener('click', (e) => { if (e.target !== refreshBtn) refreshBtn?.classList.remove('show'); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    refreshBtn?.classList.remove('show');
+    if (State.activeBubbleState) hideMapBubble();
+  });
 
   // 9. 彩蛋逻辑
   let easterClickCount = 0, easterTimer = null;
