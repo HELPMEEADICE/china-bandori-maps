@@ -1066,14 +1066,15 @@ function createProvinceLayer(svgEl, width, height) {
   if (!ctx) return null;
   const dx = canvas.width / width, dy = canvas.height / height;
   let fill, stroke;
-  function update({ x, y, k }, settled = true) {
+  function update({ x, y, k }) {
     ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(k * dx, 0, 0, k * dy, x * dx, y * dy);
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
     ctx.lineJoin = 'bevel';
-    ctx.lineWidth = settled ? 1.1 : 0.99 / (k * dx);
+    // 与 SVG 的 .province 保持一致，交互和静止时都按地图坐标描边。
+    ctx.lineWidth = 1.1;
     const left = -x / k, top = -y / k;
     const right = (width - x) / k, bottom = (height - y) / k;
     for (const province of BandoriMap.provinces) {
@@ -1127,7 +1128,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
     const transform = d3.zoomTransform(node);
     if (!updateLevel(transform, settled)) {
       geometry.setAttribute('transform', transform.toString());
-      cache?.update(transform, settled);
+      cache?.update(transform);
     }
     const bubble = State.activeBubbleState;
     if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);

@@ -66,6 +66,10 @@ function nativeResolution(node) {
     node.height === Math.round(rect.height * devicePixelRatio);
 }
 
+function provinceWidth(page) {
+  return page.locator('.province-cache').evaluate(canvas => canvas.getContext('2d').lineWidth);
+}
+
 async function checkDesktop() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.25, colorScheme: 'dark' });
   checkPage(page);
@@ -142,6 +146,14 @@ async function checkDesktop() {
     const { viewport, baseScale } = State.mapViewState;
     return d3.zoomTransform(viewport.node()).k === baseScale && !viewport.classed('city-mode');
   });
+  const width = await provinceWidth(page);
+  await page.mouse.move(640, 400);
+  await page.mouse.down();
+  await page.mouse.move(700, 430);
+  await page.waitForSelector('#mapViewport.interacting .province-cache');
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await provinceWidth(page), width, '拖动时省界线宽发生变化');
+  await page.mouse.up();
   await page.close();
 }
 
@@ -158,8 +170,15 @@ async function checkOfflineTouch() {
   });
   await page.evaluate(() => ensureCitySupport());
   assert.ok(await page.locator('.province-cache').evaluate(nativeResolution));
+  const width = await provinceWidth(page);
   await pinch('touchStart', 32);
-  for (const distance of [48, 72, 96, 128]) await pinch('touchMove', distance);
+  await pinch('touchMove', 48);
+  await page.waitForFunction(() => {
+    const { baseScale } = State.mapViewState;
+    return document.querySelector('.province-cache').getContext('2d').getTransform().a > baseScale * devicePixelRatio * 1.4;
+  });
+  assert.equal(await provinceWidth(page), width, '双指缩放时省界线宽发生变化');
+  for (const distance of [72, 96, 128]) await pinch('touchMove', distance);
   const moving = page.locator('#mapViewport.interacting.city-mode .city-layer');
   await moving.waitFor();
   assert.ok(await moving.evaluate(nativeResolution));
