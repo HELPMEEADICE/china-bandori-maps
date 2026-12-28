@@ -1,0 +1,20 @@
+# 全国邦群地图
+
+> 聚合展示 BanG Dream!（邦邦）中国各省、地级市、区县及海外地区同好群聊信息的纯静态交互地图站点，支持按地区浏览、全局搜索、类型筛选、排序、一键复制群号及同人活动日历查看。
+
+## 核心页面与功能
+
+- [全国邦群地图主页](https://maps.popipa.top/): 交互式中国地图导航，支持缩放浏览（小于 3 倍查看省级，3 倍及以上查看市界与重庆区县，8 倍及以上查看其他直辖市及群数超过 5 的城市区县）、全局搜索、海外与非地区群聊切换、群号/链接一键复制以及同人活动日历。
+- [站点地图](https://maps.popipa.top/sitemap.xml): 站点索引文件。
+
+## 公开数据与接口
+
+- [在线群聊数据 API](https://mapapi.enldm.cyou/api/bandori): 由 EnlDM 提供、基于 CC-BY 4.0 发布的实时群聊数据接口。
+- [本地群聊快照](https://maps.popipa.top/bandori.json): 离线回退用的全国邦群 JSON 快照。
+- [作者收录群聊](https://maps.popipa.top/bandori_polymerization.json): 补充整理的 BanG Dream! 同好群聊 JSON 数据。
+- [活动日历数据](https://maps.popipa.top/bandori_events.json): BanG Dream! 同人及社群活动日程 JSON 数据。
+
+## 开源与元数据
+
+- [GitHub 开源仓库](https://github.com/HELPMEEADICE/china-bandori-maps): 以 GPLv3 开源的完整前端源码、地图构建脚本与自动化测试。
+- [ARD 资源清单](https://maps.popipa.top/.well-known/ai-catalog.json): 符合 Agentic Resource Discovery (ARD) 规范的站点资源发现清单。

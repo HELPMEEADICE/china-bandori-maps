@@ -829,9 +829,17 @@ function drawProvinces(layer) {
   return layer.selectAll('path').data(BandoriMap.provinces).join('path')
     .attr('class', 'province')
     .attr('id', d => d.id)
+    .attr('role', 'button')
+    .attr('tabindex', '0')
     .attr('aria-label', d => d.name)
     .attr('d', d => d.d)
     .on('click', (event, d) => selectRegion(d))
+    .on('keydown', (event, d) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        selectRegion(d);
+      }
+    })
     .on('pointerenter', (event, d) => {
       if (event.pointerType !== 'touch' && !viewportNode?.classList.contains('interacting')) showRegionTooltip(event, d);
     })
@@ -892,10 +900,18 @@ function drawBadge(layer, { region, count, x, y, radius, scale }) {
   }
   const badge = layer.append('g').attr('class', 'count-badge')
     .attr('transform', `translate(${x},${y}) scale(${scale})`)
+    .attr('role', 'button')
+    .attr('tabindex', '0')
     .attr('aria-label', `${region.name} · ${count} 个群`)
-    .on('click', event => clickBadge(event, region, x, y));
+    .on('click', event => clickBadge(event, region, x, y))
+    .on('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        clickBadge(event, region, x, y);
+      }
+    });
   badge.append('circle').attr('r', radius);
-  badge.append('text').attr('text-anchor', 'middle').attr('dy', '0.35em').text(count > 99 ? '99+' : count);
+  badge.append('text').attr('aria-hidden', 'true').attr('text-anchor', 'middle').attr('dy', '0.35em').text(count > 99 ? '99+' : count);
 }
 
 // 两个层级均在固定的视口画布上按设备像素重绘。只变换矢量坐标，不放大上一帧位图。
@@ -914,6 +930,7 @@ function createCityLayer(viewport, width, height, fitScale) {
   const viewportNode = viewport.node();
   const canvas = viewportCanvas(width, height, 'city-layer');
   const ctx = canvas.getContext('2d');
+  canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', '点击城市或区县查看群聊，点击数字预览群聊');
   viewportNode.append(canvas);
 
@@ -1122,6 +1139,7 @@ function createProvinceLayer(svgEl, width, height) {
   const layer = svgEl.parentElement;
   layer.querySelector('.province-cache')?.remove();
   const canvas = viewportCanvas(width, height, 'province-cache');
+  canvas.setAttribute('aria-hidden', 'true');
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const dx = canvas.width / width, dy = canvas.height / height;

@@ -1,0 +1,9 @@
+{
+  "specVersion": "0.9",
+  "host": {
+    "displayName": "全国邦群地图",
+    "documentationUrl": "https://maps.popipa.top/llms.txt",
+    "logoUrl": "https://maps.popipa.top/BanG_Dream!_logo.svg"
+  },
+  "entries": []
+}

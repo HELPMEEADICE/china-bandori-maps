@@ -62,3 +62,26 @@ test('浏览器经典脚本环境下按需加载省市数据与匹配器可正�
   const matchDistrict = sandbox.CityMatcher.createDistrictMatcher(allDistricts);
   assert.equal(matchDistrict({ name: '重庆永川同好会', type: 'region' }, 'cq')?.name, '永川区');
 });
+
+test('AI 智能体可检测性文件与无障碍角色配置有效', () => {
+  const llms = read('llms.txt');
+  assert.ok(llms.length >= 50, 'llms.txt 内容长度应不少于 50 字符');
+  assert.doesNotMatch(llms, /^\s*<(!doctype|html|head|body)\b/i);
+  assert.match(llms, /^[^\S\r\n]*#[^\S\r\n]+.+/m, 'llms.txt 应包含 H1 标题');
+  assert.match(llms, /\[[^[\]\r\n]+\]\([^)\r\n]+\)/, 'llms.txt 应包含 Markdown 链接');
+
+  const aiCatalogRaw = read('.well-known/ai-catalog.json');
+  const ardRaw = read('.well-known/ard.json');
+  assert.equal(aiCatalogRaw, ardRaw, '两个 ARD 路径应提供一致的清单内容');
+  const manifest = JSON.parse(aiCatalogRaw);
+  assert.equal(typeof manifest.specVersion, 'string');
+  assert.ok(Array.isArray(manifest.entries));
+  assert.equal(typeof manifest.host?.displayName, 'string');
+  assert.ok(html.includes('rel="ai-catalog"'));
+  assert.ok(html.includes('rel="ard"'));
+
+  const app = read('app.js');
+  assert.match(app, /\.attr\('class', 'province'\)[\s\S]*?\.attr\('role', 'button'\)[\s\S]*?\.attr\('aria-label'/);
+  assert.match(app, /attr\('class', 'count-badge'\)[\s\S]*?\.attr\('role', 'button'\)[\s\S]*?\.attr\('aria-label'/);
+  assert.match(app, /canvas\.setAttribute\('role', 'img'\);\s*canvas\.setAttribute\('aria-label'/);
+});
