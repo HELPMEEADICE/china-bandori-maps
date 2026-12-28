@@ -50,7 +50,7 @@ const State = {
   selectedCardAnimToken: 0,
   introAnimToken: 0,
   introCleanupCancel: null,
-  lastMobileViewport: null,
+  compactMap: null,
   activeBubbleState: null,
   bubbleAnimToken: 0,
   invertCtrlBubble: false,
@@ -127,40 +127,17 @@ function clampMobileSheetHeight(height) {
 }
 
 function applyMobileModeLayout() {
-  const map = document.getElementById('map');
   const card = document.getElementById('selectedCard');
-  const actions = document.getElementById('mobileSheetActions');
-  const handle = document.getElementById('mobileSheetHandle');
-  const controlCard = document.getElementById('controlCard');
-  if (!map || !card || !actions || !handle || !controlCard) return;
-
-  const buttons = ['overseasToggleBtn', 'nonRegionalToggleBtn', 'calendarToggleBtn']
-    .map(id => document.getElementById(id)).filter(Boolean);
-  const isMobile = Utils.isMobileViewport();
-  const viewportChanged = State.lastMobileViewport !== isMobile;
-  State.lastMobileViewport = isMobile;
-
-  if (isMobile) {
-    if (handle.parentElement !== card) card.insertBefore(handle, actions);
-    for (const button of buttons) {
-      if (button.parentElement !== actions) actions.appendChild(button);
-      button.classList.add('mobile-inside');
-    }
-    controlCard.classList.add('mobile-hidden');
-    if (viewportChanged) {
-      setIntroCollapsed(true, { animate: false });
-    }
-    card.style.height = State.mobileSheetHeightPx === null ? '' :
-      `${clampMobileSheetHeight(State.mobileSheetHeightPx)}px`;
-  } else {
-    for (const button of buttons) {
-      if (button.parentElement !== map) map.insertBefore(button, controlCard);
-      button.classList.remove('mobile-inside');
-    }
-    if (handle.parentElement !== map) map.insertBefore(handle, controlCard);
-    controlCard.classList.remove('mobile-hidden');
-    card.style.height = '';
+  const mobile = Utils.isMobileViewport();
+  const compact = mobile || window.innerWidth < 1240;
+  // 窄窗口的简介和详情卡会挡住东西两侧省份。仅切换布局时改变默认展开状态。
+  if (State.compactMap !== compact) {
+    setIntroCollapsed(compact, { animate: false });
+    State.compactMap = compact;
   }
+  document.getElementById('introCard').classList.remove('intro-pending');
+  card.style.height = mobile && State.mobileSheetHeightPx !== null ?
+    `${clampMobileSheetHeight(State.mobileSheetHeightPx)}px` : '';
 }
 
 function getPreferredTheme() {
@@ -448,6 +425,11 @@ function renderGroupList(rows) {
 function renderCurrentDetail() {
   const region = State.selectedRegion;
   if (!region && !State.globalSearchEnabled) return;
+  if (State.currentDataSource === null) {
+    document.getElementById('selectedTitle').textContent = `${region?.name || '全局搜索'} · 群详情`;
+    document.getElementById('groupList').replaceChildren();
+    return;
+  }
   const sourceRows = region ? regionRows(region) : State.bandoriRows;
   const filtered = getFilteredSortedRows(sourceRows);
   
@@ -775,16 +757,24 @@ function showMapBubble(region, anchorX, anchorY) {
 // ==========================================
 // 5. 地图渲染与计算 (Map Rendering)
 // ==========================================
+function positionTooltip({ clientX, clientY }) {
+  const left = clientX > window.innerWidth / 2;
+  const above = clientY > window.innerHeight / 2;
+  const tip = document.getElementById('tooltip');
+  tip.style.transform = `translate(${clientX + (left ? -12 : 12)}px, ${clientY + (above ? -12 : 12)}px) translate(${left ? '-100%' : '0'}, ${above ? '-100%' : '0'})`;
+}
+
 function showRegionTooltip(event, region) {
   const parent = parentRegion(region);
   const name = parent ? `${parent.name} · ${region.name}` : region.name;
   d3.select('#tooltip').text(`${name} · ${regionRows(region).length} 个群`)
-    .style('left', `${event.clientX + 12}px`).style('top', `${event.clientY + 12}px`)
     .style('opacity', 1);
+  positionTooltip(event);
 }
 
 function drawProvinces(layer) {
   const viewportNode = document.getElementById('mapViewport');
+  const tip = document.getElementById('tooltip');
   return layer.selectAll('path').data(BandoriMap.provinces).join('path')
     .attr('class', 'province')
     .attr('id', d => d.id)
@@ -794,9 +784,10 @@ function drawProvinces(layer) {
     .on('pointerenter', (event, d) => {
       if (event.pointerType !== 'touch' && !viewportNode?.classList.contains('interacting')) showRegionTooltip(event, d);
     })
-    .on('pointermove', (event) => {
+    .on('pointermove', (event, d) => {
       if (event.pointerType !== 'touch' && !viewportNode?.classList.contains('interacting')) {
-        d3.select('#tooltip').style('left', `${event.clientX + 12}px`).style('top', `${event.clientY + 12}px`);
+        if (tip.style.opacity !== '1') showRegionTooltip(event, d);
+        else positionTooltip(event);
       }
     })
     .on('pointerleave', () => d3.select('#tooltip').style('opacity', 0));
@@ -808,14 +799,52 @@ function clickBadge(event, region, x, y) {
   else selectRegion(region);
 }
 
-function drawBadge(layer, region, x = region.x, y = region.y) {
-  const count = regionRows(region).length;
+function layoutProvinceBadges(fitScale) {
+  // 手机全图上的原始徽标仅有 7–9px。扩大后按圆心间距避让，只在布局或数据变化时计算。
+  const scale = Math.max(1, Math.min(2.35, 0.82 / fitScale));
+  const offsets = { sh: [16, -10], hk: [20, -8], mc: [-14, 12] };
+  const badges = [];
+  for (const region of BandoriMap.provinces) {
+    const count = regionRows(region).length;
+    if (!count) continue;
+    const [dx, dy] = offsets[region.id] || [0, 0];
+    const radius = count > 99 ? 13 : 11;
+    badges.push({ region, count, radius, scale, x: region.x + dx, y: region.y + dy });
+  }
+  for (let pass = 0; pass < 16; pass++) {
+    let moved = false;
+    for (let i = 0; i < badges.length; i++) {
+      const a = badges[i];
+      for (let j = i + 1; j < badges.length; j++) {
+        const b = badges[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const gap = (a.radius + b.radius + 2) * scale;
+        const distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= gap * gap || !distanceSquared) continue;
+        const push = (gap / Math.sqrt(distanceSquared) - 1) / 2;
+        a.x -= dx * push;
+        a.y -= dy * push;
+        b.x += dx * push;
+        b.y += dy * push;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return badges;
+}
+
+function drawBadge(layer, { region, count, x, y, radius, scale }) {
+  if (Math.hypot(region.x - x, region.y - y) > radius * scale) {
+    layer.insert('line', ':first-child').attr('class', 'badge-leader')
+      .attr('x1', region.x).attr('y1', region.y).attr('x2', x).attr('y2', y);
+  }
   const badge = layer.append('g').attr('class', 'count-badge')
+    .attr('transform', `translate(${x},${y}) scale(${scale})`)
     .attr('aria-label', `${region.name} · ${count} 个群`)
     .on('click', event => clickBadge(event, region, x, y));
-  badge.append('circle').attr('r', count > 99 ? 13 : 11);
+  badge.append('circle').attr('r', radius);
   badge.append('text').attr('text-anchor', 'middle').attr('dy', '0.35em').text(count > 99 ? '99+' : count);
-  return badge;
 }
 
 // 独立屏幕空间 GPU 合成层：直接随手势 translate3d + 小倍率 scale，避免嵌套 48x SVG 合成层。
@@ -1130,9 +1159,7 @@ function createCityLayer(viewport, width, height, fitScale, onUncovered) {
       if (!ev || viewportNode.classList.contains('interacting')) return;
       const region = hit(ev)?.region;
       if (region === hovered) {
-        if (hovered) {
-          d3.select('#tooltip').style('left', `${ev.clientX + 12}px`).style('top', `${ev.clientY + 12}px`);
-        }
+        if (hovered) positionTooltip(ev);
         return;
       }
       if (!region) return clearHover();
@@ -1257,7 +1284,7 @@ function createProvinceCache(svgEl, fitScale, width, height) {
   return { refresh, update, preview };
 }
 
-function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, offsetX, offsetY, cache, updateLevel) {
+function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleHeight, offsetX, offsetY, cache, updateLevel) {
   const node = viewport.node();
   const panLayer = node.querySelector('#mapPan');
   let frame = 0;
@@ -1300,7 +1327,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
   }
 
   // 预留侧栏下的拖动空间。
-  const padX = Math.max(offsetX / fitScale, 0) + 180;
+  const padX = Math.max(offsetX, width - offsetX - CONFIG.BASE_WIDTH * fitScale) / fitScale + 180;
   const padY = Math.max(offsetY / fitScale, 0) + 120;
   const bottomPadY = padY + Math.max((height - visibleHeight) / fitScale, 0);
 
@@ -1330,7 +1357,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, visibleHeight, of
     const start = d3.zoomTransform(node);
     const constrainedTarget = zoom.constrain()(target, [[0, 0], [width, visibleHeight]], zoom.translateExtent());
     const startTime = performance.now();
-    const cx = width / 2, cy = visibleHeight / 2;
+    const cx = centerX, cy = visibleHeight / 2;
     const startCenter = start.invert([cx, cy]);
     const targetCenter = constrainedTarget.invert([cx, cy]);
     const logRatio = Math.log(constrainedTarget.k / start.k);
@@ -1376,12 +1403,23 @@ function renderChinaMap() {
   svgEl.innerHTML = '';
 
   const card = document.getElementById('selectedCard');
-  // Keep the map readable even when the user temporarily expands the sheet.
-  const visibleHeight = Utils.isMobileViewport() && card
-    ? Math.max(h * 0.5, card.getBoundingClientRect().top - mapEl.getBoundingClientRect().top)
-    : h;
-  const fitScale = Math.min(w / CONFIG.BASE_WIDTH, visibleHeight / CONFIG.BASE_HEIGHT) * 0.95;
-  const offsetX = (w - CONFIG.BASE_WIDTH * fitScale) / 2;
+  const mobile = Utils.isMobileViewport();
+  const compactDesktop = !mobile && State.compactMap;
+  const visibleHeight = mobile ? Math.max(h * 0.36, card.offsetTop)
+    : compactDesktop ? Math.max(h * 0.5, document.getElementById('controlCard').offsetTop) : h;
+  const visibleWidth = compactDesktop ? card.offsetLeft : w;
+  const centerX = visibleWidth / 2;
+  // 宽屏按两边面板之间的空间容纳所有省级徽标，保留地图边缘可拖动的余量。
+  let fitScale = Math.min(visibleWidth / CONFIG.BASE_WIDTH, visibleHeight / CONFIG.BASE_HEIGHT) * 0.95;
+  let mapCenterX = CONFIG.BASE_WIDTH / 2;
+  if (!State.compactMap) {
+    const anchors = BandoriMap.provinces.map(province => province.x);
+    const left = Math.min(...anchors), right = Math.max(...anchors);
+    const panelGap = card.offsetLeft - (w - card.offsetLeft);
+    fitScale = Math.min(fitScale, (panelGap - 24) / (right - left + 36));
+    mapCenterX = (left + right) / 2;
+  }
+  const offsetX = centerX - mapCenterX * fitScale;
   const offsetY = (visibleHeight - CONFIG.BASE_HEIGHT * fitScale) / 2;
 
   const viewport = d3.select('#mapViewport');
@@ -1392,15 +1430,9 @@ function renderChinaMap() {
 
   const provincePaths = drawProvinces(g.append('g'));
   const badgeLayer = g.append('g').attr('class', 'count-layer');
-  const offsets = { sh: [16, -10], hk: [20, -8], mc: [-14, 12] };
   function renderProvinceBadges() {
     badgeLayer.selectAll('*').remove();
-    for (const province of BandoriMap.provinces) {
-      if (!regionRows(province).length) continue;
-      const [dx, dy] = offsets[province.id] || [0, 0];
-      const x = province.x + dx, y = province.y + dy;
-      drawBadge(badgeLayer, province, x, y).attr('transform', `translate(${x},${y})`);
-    }
+    for (const badge of layoutProvinceBadges(fitScale)) drawBadge(badgeLayer, badge);
   }
   renderProvinceBadges();
 
@@ -1467,7 +1499,7 @@ function renderChinaMap() {
     return false;
   }
 
-  zoom = bindMapZoom(viewport, svgEl, fitScale, w, h, visibleHeight, offsetX, offsetY, cache, updateLevel);
+  zoom = bindMapZoom(viewport, svgEl, fitScale, w, h, centerX, visibleHeight, offsetX, offsetY, cache, updateLevel);
   zoom.on('start.hover', () => cityLayer?.clearHover());
   const refreshColors = () => {
     cache?.refresh();
@@ -1485,7 +1517,7 @@ function renderChinaMap() {
     if (ratio > 1) {
       const [x, y] = old.invert(previous.center);
       const scale = Math.min(fitScale * ratio, zoom.scaleExtent()[1]);
-      transform = d3.zoomIdentity.translate(w / 2, visibleHeight / 2).scale(scale).translate(-x, -y);
+      transform = d3.zoomIdentity.translate(centerX, visibleHeight / 2).scale(scale).translate(-x, -y);
     }
   }
   State.mapViewState = {
@@ -1506,7 +1538,7 @@ function renderChinaMap() {
       cityLayer?.setDistricts(true);
       if (cityMode && cityLayer) cityLayer.update(d3.zoomTransform(viewportNode), !viewportNode.classList.contains('interacting'));
     },
-    width: w, height: h, center: [w / 2, visibleHeight / 2],
+    width: w, height: h, center: [centerX, visibleHeight / 2],
     baseScale: fitScale, baseTranslate: [offsetX, offsetY]
   };
   viewport.call(zoom.transform, transform);
@@ -1645,6 +1677,7 @@ async function reloadBandoriData(requests = startGroupRequests(true)) {
 }
 
 function applyGroupData(rows, source) {
+  d3.select('#tooltip').style('opacity', 0);
   State.bandoriRows = rows;
   State.currentDataSource = source;
   State.provinceGroupsMap = new Map();

@@ -112,7 +112,7 @@
           </div>
         </div>
       </div>
-      <section id="introCard" class="md3-card" aria-label="地图介绍">
+      <section id="introCard" class="md3-card intro-pending" aria-label="地图介绍">
         <md-elevation></md-elevation>
         <div class="intro-surface-clip">
           <div id="introCardContent" class="intro-card-content">
@@ -201,7 +201,23 @@
 
       <section id="selectedCard" class="md3-card" aria-label="群聊详情">
         <md-elevation></md-elevation>
-        <div id="mobileSheetActions" class="mobile-sheet-actions" role="group" aria-label="地图快捷操作"></div>
+        <div id="mobileSheetHandle" class="mobile-sheet-handle" aria-hidden="true">
+          <span class="mobile-sheet-bar"></span>
+        </div>
+        <div id="mobileSheetActions" class="map-actions" role="group" aria-label="地图快捷操作">
+          <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn">
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-flight"></use></svg>
+            国外
+          </md-filled-tonal-button>
+          <md-filled-tonal-button id="nonRegionalToggleBtn" class="side-toggle-btn">
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-groups"></use></svg>
+            非地区
+          </md-filled-tonal-button>
+          <md-filled-tonal-button id="calendarToggleBtn" class="side-toggle-btn">
+            <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-calendar-month"></use></svg>
+            活动日历
+          </md-filled-tonal-button>
+        </div>
         <div class="selected-card-content">
           <div class="detail-heading">
             <h2 id="selectedTitle" class="card-title">全国邦群数据</h2>
@@ -237,22 +253,6 @@
           <div id="groupList" class="group-list"></div>
         </div>
       </section>
-
-      <md-filled-tonal-button id="overseasToggleBtn" class="side-toggle-btn">
-        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-flight"></use></svg>
-        国外
-      </md-filled-tonal-button>
-      <md-filled-tonal-button id="nonRegionalToggleBtn" class="side-toggle-btn secondary-toggle-btn">
-        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-groups"></use></svg>
-        非地区
-      </md-filled-tonal-button>
-      <md-filled-tonal-button id="calendarToggleBtn" class="side-toggle-btn tertiary-toggle-btn">
-        <svg class="ui-icon" slot="icon" aria-hidden="true"><use href="#icon-calendar-month"></use></svg>
-        活动日历
-      </md-filled-tonal-button>
-      <div id="mobileSheetHandle" class="mobile-sheet-handle" aria-hidden="true">
-        <span class="mobile-sheet-bar"></span>
-      </div>
 
       <section id="controlCard" class="md3-card" aria-label="地图控件">
         <md-elevation></md-elevation>
