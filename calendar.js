@@ -58,6 +58,7 @@
   }
 
   async function openCalendar() {
+    globalThis.__upgradeBandoriDialogs?.();
     const today = new Date();
     state.currentDate = new Date(today.getFullYear(), today.getMonth(), 1);
     state.selectedDateKey = formatDateKey(today);
@@ -76,6 +77,7 @@
   }
 
   function openPoster(eventData) {
+    globalThis.__upgradeBandoriDialogs?.();
     els.eventPosterTitle.textContent = eventData.event || '活动详情';
     els.eventPosterText.textContent = eventData.raw_text || '';
     const imageFile = String(eventData.image || '').trim();
@@ -266,6 +268,7 @@
     els.eventPosterText = $('eventPosterText');
 
     bindEvents();
+    globalThis.openBandoriCalendar = openCalendar;
   }
 
   if (document.readyState === 'loading') {

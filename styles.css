@@ -1,14 +1,14 @@
 @font-face {
   font-family: "Roboto";
   src: url("./vendor/roboto-latin.woff2") format("woff2");
-  font-weight: 100 900;
+  font-weight: 400 700;
   font-display: swap;
 }
 
 @font-face {
   font-family: "Noto Sans SC UI";
   src: url("./vendor/noto-sans-sc-ui.woff2") format("woff2");
-  font-weight: 100 900;
+  font-weight: 400 700;
   font-display: swap;
 }
 
@@ -533,6 +533,8 @@ md-outlined-select:not(:defined) { height: 56px; }
     transform 220ms var(--ease-spring);
 }
 
+#introCard.intro-pending,
+#introCard.intro-pending *,
 #introCard.intro-measuring,
 #introCard.intro-measuring *,
 #introCard.intro-instant,

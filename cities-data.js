@@ -702,25 +702,24 @@ globalThis.BandoriMap.cities = [
   {"id":"659011","name":"新星市","x":360.87,"y":222.27,"bounds":[359.8,220.0,368.2,225.9],"d":"]E*UL'C$+>Y$/9E$<13N$E$D$.*>J$.1\\$?7&E$!YH*[O'1/<%","province":"新疆"},
   {"id":"659012","name":"白杨市","x":225.87,"y":138.77,"bounds":[222.3,118.0,261.0,142.3],"d":"SR'[T%7G$<U$%G$H$/'a$4(B/7-45^$#AT$5`$C$*A`$!GV'EQ%.S$4;@:M$,!GF(OR%T$1,3@`$N$5\\$,&^$7*a$/139&K$'7;!QW'[L%#94+#91$'92;6*(?43:&E$P$C$D%","province":"新疆"},
 ].map(row => {
-  row.d = row.d.split("!").map(ring => {
-    let i = 0, x = 0, y = 0;
-    function delta() {
-      let value = 0, shift = 0, part;
-      do {
-        part = ring.charCodeAt(i++) - 35;
-        value |= (part & 31) << shift;
-        shift += 5;
-      } while (part >= 32);
-      return (value >>> 1) ^ -(value & 1);
+  const s = row.d, len = s.length;
+  let i = 0, out = "";
+  while (i < len) {
+    let x = 0, y = 0, first = true;
+    while (i < len && s.charCodeAt(i) !== 33) {
+      let v = 0, sh = 0, p;
+      do { p = s.charCodeAt(i++) - 35; v |= (p & 31) << sh; sh += 5; } while (p >= 32);
+      x += (v >>> 1) ^ -(v & 1);
+      v = 0; sh = 0;
+      do { p = s.charCodeAt(i++) - 35; v |= (p & 31) << sh; sh += 5; } while (p >= 32);
+      y += (v >>> 1) ^ -(v & 1);
+      out += (first ? "M" : " ") + (x / 10) + "," + (y / 10);
+      first = false;
     }
-    const points = [];
-    while (i < ring.length) {
-      x += delta();
-      y += delta();
-      points.push(x / 10 + "," + y / 10);
-    }
-    return "M" + points.join(" ") + "Z";
-  }).join("");
+    out += "Z";
+    if (i < len) i++;
+  }
+  row.d = out;
   return row;
 });
 if (typeof module !== 'undefined') module.exports = { districts: globalThis.BandoriMap.districts, cities: globalThis.BandoriMap.cities };

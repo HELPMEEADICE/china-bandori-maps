@@ -187,25 +187,24 @@ def write_regions(file, key, rows):
         packed = dict(row, d=encode_path(row["d"]))
         file.write("  " + json.dumps(packed, ensure_ascii=False, separators=(",", ":")) + ",\n")
     file.write("""].map(row => {
-  row.d = row.d.split("!").map(ring => {
-    let i = 0, x = 0, y = 0;
-    function delta() {
-      let value = 0, shift = 0, part;
-      do {
-        part = ring.charCodeAt(i++) - 35;
-        value |= (part & 31) << shift;
-        shift += 5;
-      } while (part >= 32);
-      return (value >>> 1) ^ -(value & 1);
+  const s = row.d, len = s.length;
+  let i = 0, out = "";
+  while (i < len) {
+    let x = 0, y = 0, first = true;
+    while (i < len && s.charCodeAt(i) !== 33) {
+      let v = 0, sh = 0, p;
+      do { p = s.charCodeAt(i++) - 35; v |= (p & 31) << sh; sh += 5; } while (p >= 32);
+      x += (v >>> 1) ^ -(v & 1);
+      v = 0; sh = 0;
+      do { p = s.charCodeAt(i++) - 35; v |= (p & 31) << sh; sh += 5; } while (p >= 32);
+      y += (v >>> 1) ^ -(v & 1);
+      out += (first ? "M" : " ") + (x / 10) + "," + (y / 10);
+      first = false;
     }
-    const points = [];
-    while (i < ring.length) {
-      x += delta();
-      y += delta();
-      points.push(x / 10 + "," + y / 10);
-    }
-    return "M" + points.join(" ") + "Z";
-  }).join("");
+    out += "Z";
+    if (i < len) i++;
+  }
+  row.d = out;
   return row;
 });
 """)

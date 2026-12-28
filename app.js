@@ -128,14 +128,22 @@ function clampMobileSheetHeight(height) {
 
 function applyMobileModeLayout() {
   const card = document.getElementById('selectedCard');
+  const intro = document.getElementById('introCard');
   const mobile = Utils.isMobileViewport();
-  const compact = mobile || window.innerWidth < 1240;
-  // 窄窗口的简介和详情卡会挡住东西两侧省份。仅切换布局时改变默认展开状态。
-  if (State.compactMap !== compact) {
+  const compact = mobile || window.innerWidth < 1240 || window.innerHeight < 640;
+  // 窄窗口或矮窗口的简介和详情卡会挡住地图或与左下角控件重叠。仅切换布局时改变默认展开状态。
+  if (State.compactMap === null) {
+    State.compactMap = compact;
+    intro.classList.add('intro-instant');
+    intro.classList.toggle('collapsed', compact);
+    syncIntroA11y(compact);
+    intro.classList.remove('intro-pending');
+    requestAnimationFrame(() => intro.classList.remove('intro-instant'));
+  } else if (State.compactMap !== compact) {
     setIntroCollapsed(compact, { animate: false });
     State.compactMap = compact;
   }
-  document.getElementById('introCard').classList.remove('intro-pending');
+  if (mobile) card.classList.remove('switching');
   card.style.height = mobile && State.mobileSheetHeightPx !== null ?
     `${clampMobileSheetHeight(State.mobileSheetHeightPx)}px` : '';
 }
@@ -147,14 +155,20 @@ function getPreferredTheme() {
 
 function updateThemeMetaColor(theme) {
   const metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])');
-  if (!metaThemeColor) return;
-  metaThemeColor.setAttribute('content', theme === 'dark' ? '#140913' : '#f06292');
-
-  const supportsDynamicThemeColor = window.matchMedia('(display-mode: browser)').matches || window.matchMedia('(display-mode: standalone)').matches;
-  if (supportsDynamicThemeColor) {
-    document.documentElement.style.setProperty('background-color', theme === 'dark' ? '#140913' : '#fff7fa');
-    document.body.style.setProperty('background-color', theme === 'dark' ? '#140913' : '#fff7fa');
+  if (metaThemeColor) {
+    metaThemeColor.setAttribute('content', theme === 'dark' ? '#140913' : '#f06292');
   }
+  // 跟随系统时由 CSS 媒体查询控制背景色，避免首屏写内联样式触发整页样式重算。
+  if (State.themePreference === 'system') {
+    if (document.documentElement.style.backgroundColor) {
+      document.documentElement.style.removeProperty('background-color');
+      document.body.style.removeProperty('background-color');
+    }
+    return;
+  }
+  const bg = theme === 'dark' ? '#140913' : '#fff7fa';
+  document.documentElement.style.setProperty('background-color', bg);
+  document.body.style.setProperty('background-color', bg);
 }
 
 function updateThemeSwitchUI() {
@@ -1411,10 +1425,10 @@ function ensureCitySupport() {
   if (citySupportReady) return Promise.resolve(true);
   if (citySupportPromise) return citySupportPromise;
   citySupportPromise = Promise.all([
-    loadScriptOnce('./cities-data.js?v=2'),
+    loadScriptOnce('./cities-data.js?v=3'),
     loadScriptOnce('./locations.js?v=1'),
-    loadScriptOnce('./city-matcher.js?v=5'),
-    loadScriptOnce('./city-renderer.js?v=9'),
+    loadScriptOnce('./city-matcher.js?v=6'),
+    loadScriptOnce('./city-renderer.js?v=10'),
   ]).then(() => {
     subdivided = new Set(BandoriMap.cities.map(c => c.province));
     matchCity = CityMatcher.create(BandoriMap.cities);
@@ -1641,9 +1655,30 @@ function bindAllStaticEvents() {
     }
   });
 
-  // 4. 海外与非地区切换
-  document.getElementById('overseasToggleBtn')?.addEventListener('click', () => selectRegion({ name: '海外' }));
-  document.getElementById('nonRegionalToggleBtn')?.addEventListener('click', () => selectRegion({ name: '非地区' }));
+  // 4. 海外与非地区切换、活动日历按需加载
+  document.getElementById('overseasToggleBtn')?.addEventListener('click', () => {
+    if (State.selectedRegion?.name === '海外') updateSummaryUI(State.currentDataSource);
+    else selectRegion({ name: '海外' });
+  });
+  document.getElementById('nonRegionalToggleBtn')?.addEventListener('click', () => {
+    if (State.selectedRegion?.name === '非地区') updateSummaryUI(State.currentDataSource);
+    else selectRegion({ name: '非地区' });
+  });
+  document.getElementById('calendarToggleBtn')?.addEventListener('click', async () => {
+    if (typeof globalThis.openBandoriCalendar === 'function') return;
+    globalThis.__upgradeBandoriDialogs?.();
+    const modal = document.getElementById('calendarModal');
+    const list = document.getElementById('calendarEventList');
+    if (list && !list.childElementCount) list.innerHTML = '<div class="calendar-empty">正在加载活动数据…</div>';
+    if (modal) modal.open = true;
+    try {
+      await loadScriptOnce('./calendar.js?v=6');
+      globalThis.openBandoriCalendar?.();
+    } catch (error) {
+      console.warn('活动日历脚本加载失败', error);
+      if (list) list.innerHTML = '<div class="calendar-empty">活动日历加载失败，请稍后重试。</div>';
+    }
+  });
 
   // 5. 点击空白处关闭气泡
   document.getElementById('map')?.addEventListener('click', (e) => {
@@ -1692,6 +1727,7 @@ function bindAllStaticEvents() {
 
   const feedbackModal = document.getElementById('feedbackModal');
   document.getElementById('feedbackModalBtn')?.addEventListener('click', () => {
+    globalThis.__upgradeBandoriDialogs?.();
     const qrImg = document.getElementById('feedbackQrImg');
     if (qrImg && !qrImg.getAttribute('src') && qrImg.dataset.src) {
       qrImg.src = qrImg.dataset.src;
@@ -1737,6 +1773,7 @@ function bindAllStaticEvents() {
     easterTimer = setTimeout(() => easterClickCount = 0, 2600);
     if (easterClickCount >= 10) {
       easterClickCount = 0;
+      globalThis.__upgradeBandoriDialogs?.();
       const modal = document.getElementById('easterModal');
       document.getElementById('easterText').textContent = '又到了深夜，我又开始想念户山香澄了。他们都说二次元是假的，但我知道，ksm那句キラキラドキドキ划破次元壁击中我心脏的时候，那种痛觉是真实的。没有ksm的氧气是涩的，没有ksm的太阳是暗的。我现在只要一闭上眼，满脑子全都是星星。医生说我病了，我说对，我得了没有ksm就会死掉的病。如果这个世界上只剩下最后一点星光，那一定是ksm在唱歌。嘿嘿……ksm……我的星星……🤤'; // 简略，不影响逻辑
       if (modal) modal.open = true;
@@ -1757,8 +1794,16 @@ async function init() {
   bindAllStaticEvents(); // 仅绑定一次
   bindMobileSheetResize();
   applyMobileModeLayout();
-  syncIntroA11y(document.getElementById('introCard')?.classList.contains('collapsed') || false);
   renderChinaMap(); // 首屏立即绘制省级底图，不等待远程 API
+  // 第三方访问计数器延迟到首屏空闲后再加载，避免拖慢 window.load 或抢占带宽。
+  const loadCounter = () => {
+    const counter = document.getElementById('introCounter');
+    if (counter && !counter.getAttribute('src') && counter.dataset.src) {
+      counter.src = counter.dataset.src;
+    }
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(loadCounter, { timeout: 2500 });
+  else window.addEventListener('load', () => setTimeout(loadCounter, 300), { once: true });
   const pending = initialGroupRequests;
   initialGroupRequests = null;
   await reloadBandoriData(pending);
