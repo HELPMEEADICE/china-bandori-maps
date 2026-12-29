@@ -124,10 +124,6 @@ function getMarkerAtlas(ctx, colors, dx, dy) {
   return atlas;
 }
 
-function invalidateMarkerAtlas(ctx) {
-  atlasCache.delete(ctx);
-}
-
 function ensureLabelSprite(atlas, name, fast) {
   let sp = atlas.labels.get(name);
   if (sp !== undefined) return sp;
@@ -138,7 +134,8 @@ function ensureLabelSprite(atlas, name, fast) {
     actx.font = labelFont;
     atlas.curFont = labelFont;
   }
-  const tw = Math.ceil(actx.measureText(name).width) + 8;
+  // 地名均为全角汉字，宽度与碰撞布局保持一致，避免逐个触发字体测量。
+  const tw = name.length * 12 + 8;
   const th = 20;
   if (atlas.x + tw > atlas.logicalW) {
     atlas.x = 0;
@@ -234,9 +231,10 @@ function prewarmMarkerLabels(ctx, markers, colors, dx, dy, startIdx, budgetMs = 
   return i;
 }
 
-function drawCityMarkers(ctx, layout, colors, transform, moving, dx, dy) {
+function drawCityMarkers(ctx, layout, frame, dx, dy) {
+  const { colors, transform, fontPending } = frame;
+  const moving = frame.settled === false;
   const { visible } = layout;
-  const atlas = dx && dy ? getMarkerAtlas(ctx, colors, dx, dy) : null;
 
   // 1. 合并所有引线到单次路径描边。
   let hasLeader = false;
@@ -256,6 +254,9 @@ function drawCityMarkers(ctx, layout, colors, transform, moving, dx, dy) {
   }
   if (hasLeader) ctx.stroke();
 
+  // 等待字体时只绘制一遍临时文字，不生成需要立即丢弃的精灵。
+  if (fontPending) return drawMarkersDirect(ctx, visible, visible, colors, true, true);
+  const atlas = getMarkerAtlas(ctx, colors, dx, dy);
   if (atlas) {
     // 阶段一：先集中补齐缺失精灵，避免写入 atlas 与 drawImage 交替触发 GPU 渲染目标切换。
     let baked = 0;
@@ -267,7 +268,7 @@ function drawCityMarkers(ctx, layout, colors, transform, moving, dx, dy) {
         ensureBadgeSprite(atlas, !!m.marker.parentId, m.radius, text);
       }
       if (m.textY !== undefined && !atlas.labels.has(m.marker.name) && (!moving || baked < maxBakePerMovingFrame)) {
-        if (ensureLabelSprite(atlas, m.marker.name, moving)) baked++;
+        if (ensureLabelSprite(atlas, m.marker.name, moving || visible.length > 32)) baked++;
       }
     }
 
@@ -350,10 +351,9 @@ function drawMarkersDirect(ctx, badgeList, labelList, colors, moving, fastFallba
   }
 }
 
-// 画布始终与视口等大，几何与标注分开变换。地名和数字保持屏幕字号，不随位图拉伸。
-function paintCityFrame(ctx, model, frame) {
-  const { regions, borders, markers, w, h } = model;
-  const { transform, colors, selectedId, level } = frame;
+function paintCityGeometry(ctx, transform, w, h, frame, model) {
+  const { regions, borders } = model;
+  const { colors, selectedId, level } = frame;
   const { canvas } = ctx;
   const { x, y, k } = transform;
   const dx = canvas.width / w, dy = canvas.height / h;
@@ -485,6 +485,17 @@ function paintCityFrame(ctx, model, frame) {
     ctx.strokeStyle = colors.primary;
     strokeProvince(selectedProvince);
   }
+}
+
+// 标注和命中始终按本帧变换重新排版，停止手势后用原始路径精确重绘。
+function paintCityFrame(ctx, model, frame) {
+  const { markers, w, h } = model;
+  const { transform, level } = frame;
+  const moving = frame.settled === false;
+  if (!moving || !model.drawMotion?.(ctx, frame, paintCityGeometry, model)) {
+    paintCityGeometry(ctx, transform, w, h, frame, model);
+  }
+  const dx = ctx.canvas.width / w, dy = ctx.canvas.height / h;
   ctx.setTransform(dx, 0, 0, dy, 0, 0);
   const layout = layoutCityMarkers(markers, transform, w, h, level);
   // 隐藏的地名不响应点击，也不留下指向港澳的孤立引线。
@@ -494,7 +505,7 @@ function paintCityFrame(ctx, model, frame) {
     if (vis[i].radius || vis[i].textY !== undefined) vis[write++] = vis[i];
   }
   vis.length = write;
-  drawCityMarkers(ctx, layout, colors, transform, moving, dx, dy);
+  drawCityMarkers(ctx, layout, frame, dx, dy);
   ctx.resetTransform();
   return layout;
 }
@@ -502,6 +513,6 @@ function paintCityFrame(ctx, model, frame) {
 if (typeof module !== 'undefined') {
   module.exports = {
     intersects, layoutCityMarkers, hitCityMarker, districtsVisible,
-    paintCityFrame, prewarmMarkerLabels, invalidateMarkerAtlas
+    paintCityFrame, prewarmMarkerLabels
   };
 }

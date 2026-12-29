@@ -777,7 +777,7 @@ md-outlined-select:not(:defined) { height: 56px; }
   margin: 0;
 }
 
-#introLogo:not([src]) { visibility: hidden; }
+#introLogo:not([src]), #introCounter:not(.loaded) { visibility: hidden; }
 #introLogo {
   display: block;
   width: 100%;

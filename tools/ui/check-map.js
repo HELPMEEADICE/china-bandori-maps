@@ -56,6 +56,54 @@ async function checkZoomButtons(page) {
   assert.ok(Math.abs(await ratio() - 1) < 1e-6, '连续放大再缩小应回到原始比例');
 }
 
+// 用小色块验证分数 DPR 下的裁取坐标和失效条件，避免将相邻帧的旧高亮带到新位置。
+async function checkMotionCache(page) {
+  const result = await page.evaluate(() => {
+    const w = 321, h = 225;
+    const canvas = viewportCanvas(w, h, 'test');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const draw = createMotionCache(w, h);
+    let paints = 0;
+    function paint(buffer, transform, width, height, frame) {
+      paints++;
+      const dx = buffer.canvas.width / width, dy = buffer.canvas.height / height;
+      buffer.resetTransform();
+      buffer.clearRect(0, 0, buffer.canvas.width, buffer.canvas.height);
+      buffer.setTransform(dx * transform.k, 0, 0, dy * transform.k, dx * transform.x, dy * transform.y);
+      buffer.fillStyle = frame.selectedId ? '#ff0000' : frame.colors.fill;
+      buffer.fillRect(88, 68, 4, 4);
+    }
+    const frame = { level: 1, colors: { fill: '#00ff00' } };
+    const samples = [];
+    function zoom(x, y, k) {
+      frame.transform = { x, y, k };
+      if (!draw(ctx, frame, paint)) throw new Error('小画布未启用边界缓存');
+      const px = Math.floor((x + 90 * k) * canvas.width / w);
+      const py = Math.floor((y + 70 * k) * canvas.height / h);
+      const rgba = ctx.getImageData(px, py, 1, 1).data;
+      samples.push([paints, ...rgba]);
+    }
+    zoom(0, 0, 1);
+    zoom(14.6, -10.8, 1.06);
+    zoom(0.3, 0.5, 0.96);
+    zoom(-50, -20, 1.5);
+    frame.selectedId = 'x';
+    zoom(-50, -20, 1.5);
+    frame.selectedId = null;
+    frame.colors = { fill: '#0000ff' };
+    zoom(-50, -20, 1.5);
+    frame.level = 2;
+    zoom(-50, -20, 1.5);
+    draw.invalidate();
+    zoom(-50, -20, 1.5);
+    return samples;
+  });
+  assert.deepEqual(result, [
+    [1, 0, 255, 0, 255], [1, 0, 255, 0, 255], [1, 0, 255, 0, 255], [2, 0, 255, 0, 255],
+    [3, 255, 0, 0, 255], [4, 0, 0, 255, 255], [5, 0, 0, 255, 255], [6, 0, 0, 255, 255]
+  ]);
+}
+
 // 用单独绘制的选中线作为参照。叠加相邻省界后，线条实心部分仍应全部保持高亮。
 async function checkSelectedBorders(page) {
   const failures = await page.evaluate(() => {
@@ -127,6 +175,7 @@ async function checkDesktop() {
   });
   await page.goto('http://map.test/');
   await checkBadges(page);
+  await checkMotionCache(page);
   for (const resource of ['/cities-data.js', '/local-data.js', '/calendar.js', '/vendor/noto-sans-sc.woff2']) {
     assert.ok(!paths.has(resource), '首屏提前加载了 ' + resource);
   }
@@ -199,10 +248,16 @@ async function checkDesktop() {
   }, [id, ratio]);
   await focus('cq', 3.5);
   await page.waitForFunction(() => layouts.at(-1)?.includes('cq'));
-  await focus('bj', 12);
-  await page.waitForFunction(() => State.loadingDistrictParents.has('bj') && !layouts.at(-1)?.includes('cq'));
+  await focus('bj', 22);
+  await page.waitForFunction(() => State.loadingDistrictParents.has('bj') &&
+    State.loadingDistrictParents.size === 1 && !districtFrame && !layouts.at(-1)?.includes('cq'));
+  await page.mouse.move(750, 400);
+  await page.waitForFunction(() => document.querySelector('.city-hover').getAttribute('d') === citiesById.get('bj').d);
   releaseDistrict();
   await page.waitForFunction(() => layouts.at(-1)?.includes('bj'));
+  assert.match(await page.locator('#tooltip').textContent(), /密云区/, '指针静止时也应更新悬停区域');
+  assert.ok(await page.evaluate(() => document.querySelector('.city-hover').getAttribute('d') ===
+    State.districtData.get('bj').find(district => district.name === '密云区').d));
   const canvas = await page.locator('.city-layer').elementHandle();
   await page.evaluate(() => reloadBandoriData());
   assert.ok(await canvas.evaluate(nativeResolution));
@@ -286,7 +341,7 @@ try {
   await checkDesktop();
   await checkOfflineTouch();
   assert.deepEqual(errors, []);
-  console.log('通过首屏资源、徽标、慢接口搜索、34 个省级区域高亮、区县增量绘制、刷新、重置、滚轮和离线双指缩放测试。');
+  console.log('通过首屏资源、徽标、慢接口搜索、省份点击与高亮、缓存对齐、区县悬停、刷新、连续缩放、滚轮和离线双指缩放测试。');
 } finally {
   await browser.close();
 }

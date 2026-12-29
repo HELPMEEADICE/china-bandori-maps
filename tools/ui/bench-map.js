@@ -54,6 +54,7 @@ async function benchmark() {
     fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
     map: Math.round(mapTime), badges: Math.round(badgeTime),
     dcl: Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd),
+    load: Math.round(performance.getEntriesByType('navigation')[0].loadEventEnd),
     resources: performance.getEntriesByType('resource').filter(e => e.encodedBodySize)
       .map(e => [new URL(e.name).pathname, Math.round(e.startTime), Math.round(e.responseEnd), e.encodedBodySize])
   }));
@@ -80,13 +81,14 @@ async function benchmark() {
     focus(3.1);
     await document.fonts.ready;
     await nextFrame();
-    const enter = draws.reduce((a, b) => a + b, 0);
+    const first = Math.round(draws[0]);
+    const enter = Math.round(draws.reduce((a, b) => a + b, 0));
+    window.paintCityFrame = paint;
     const series = async (start, end) => {
       focus(start);
       while (State.loadingDistrictParents.size) await nextFrame();
       await nextFrame();
       await nextFrame();
-      draws.length = 0;
       const dt = [];
       let t = await nextFrame();
       for (let i = 0; i < 60; i++) {
@@ -97,11 +99,12 @@ async function benchmark() {
         t = now;
       }
       const mean = arr => Math.round(100 * arr.reduce((a, b) => a + b, 0) / arr.length) / 100;
-      const result = { frame: mean(dt), draw: mean(draws), slow: dt.filter(ms => ms > 25).length };
+      const result = { frame: mean(dt), slow: dt.filter(ms => ms > 25).length };
       while (node.classList.contains('interacting')) await nextFrame();
       return result;
     };
-    return { enter: Math.round(enter), city: await series(3.1, 6.8), district: await series(8.1, 15) };
+    return { first, enter, province: await series(1.08, 2.6),
+      city: await series(3.1, 6.8), district: await series(8.1, 15) };
   });
   await page.close();
   return { ...cold, ...zoom };
