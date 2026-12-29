@@ -486,6 +486,8 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 #mapViewport.interacting #mapScale.cached:not(.city-mode) .province:not(.selected) {
+  /* D3 在按下鼠标时就会开始手势。保持路径可命中，松开仍可点击同一省份。 */
+  pointer-events: fill;
   visibility: hidden;
   fill: transparent !important;
   stroke: transparent;
@@ -775,6 +777,7 @@ md-outlined-select:not(:defined) { height: 56px; }
   margin: 0;
 }
 
+#introLogo:not([src]) { visibility: hidden; }
 #introLogo {
   display: block;
   width: 100%;
@@ -1267,20 +1270,26 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 .map-bubble {
+  --bubble-vh: 100vh;
+  --bubble-height: min(280px, var(--bubble-vh) - 24px);
+  --bubble-padding: 12px;
   position: absolute;
   left: 0;
   top: 0;
   z-index: 26;
   min-width: 220px;
   max-width: 360px;
-  max-height: 280px;
+  max-height: var(--bubble-height);
   overflow: hidden;
-  padding: 12px;
+  padding: var(--bubble-padding);
   border-radius: 20px;
   border: 1px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-high);
   --md-elevation-level: 3;
   opacity: 0;
+  /* 50% 跟随气泡宽高变化，切换群聊或字体加载后仍能完整显示详情按钮。 */
+  translate: clamp(50% + 12px, var(--bubble-x, 0px), 100vw - 50% - 12px)
+    clamp(50% + 12px, var(--bubble-y, 0px), var(--bubble-vh) - 50% - 12px);
   transform: translate(-50%, -50%) scale(0.12);
   transform-origin: center center;
   pointer-events: none;
@@ -1288,6 +1297,10 @@ md-outlined-select:not(:defined) { height: 56px; }
   transition: translate 420ms var(--ease-spring),
     width 380ms var(--ease-spring), height 380ms var(--ease-spring),
     transform 360ms var(--ease-spring), opacity 220ms ease;
+}
+
+@supports (height: 100dvh) {
+  .map-bubble { --bubble-vh: 100dvh; }
 }
 
 .map-bubble.open {
@@ -1302,7 +1315,7 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 .map-bubble-scroll {
-  max-height: 256px;
+  max-height: calc(var(--bubble-height) - 2 * var(--bubble-padding) - 2px);
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -1365,8 +1378,7 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 .bubble-name.marquee {
-  padding-left: 100%;
-  animation: bubbleMarquee 8s linear infinite;
+  animation: bubbleMarquee 6s ease-in-out infinite alternate;
 }
 
 .bubble-id {
@@ -1384,8 +1396,8 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 @keyframes bubbleMarquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-100%); }
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--name-travel)); }
 }
 
 /* ================== MD3 Dialogs ================== */
@@ -1845,14 +1857,13 @@ md-outlined-select:not(:defined) { height: 56px; }
   .group-info { font-size: 14px; }
 
   .map-bubble {
+    --bubble-height: calc(var(--bubble-vh) * 0.44);
+    --bubble-padding: 8px;
     min-width: 180px;
-    max-width: calc(100vw - 20px);
-    max-height: 44vh;
-    padding: 8px;
+    max-width: calc(100vw - 24px);
     border-radius: 16px;
   }
 
-  .map-bubble-scroll { max-height: calc(44vh - 18px); }
   .map-bubble-title { font-size: 13px; }
   .bubble-name { font-size: 12px; }
   .bubble-id { font-size: 13px; }
@@ -1878,6 +1889,12 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bubble-name.marquee {
+    animation: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   #introCard,
   .intro-card-content,
   .intro-expand-btn,

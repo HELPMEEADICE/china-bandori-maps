@@ -23,6 +23,39 @@ async function checkBadges(page) {
   assert.deepEqual(blocked, [], '不能遮挡省级徽标');
 }
 
+async function checkZoomButtons(page) {
+  const ratio = () => page.evaluate(() => {
+    const { viewport, baseScale } = State.mapViewState;
+    return d3.zoomTransform(viewport.node()).k / baseScale;
+  });
+  const settled = () => page.waitForSelector('#mapViewport:not(.interacting)');
+  await page.evaluate(() => {
+    for (let i = 0; i < 4; i++) document.getElementById('zoomInBtn').click();
+  });
+  await settled();
+  assert.ok(Math.abs(await ratio() - 1.35 ** 4) < 1e-6, '放大连点不能丢失档位');
+  await page.waitForSelector('#mapViewport.city-mode');
+  await page.evaluate(() => {
+    const node = document.getElementById('mapViewport');
+    const wheel = () => node.dispatchEvent(new WheelEvent('wheel', {
+      clientX: 640, clientY: 400, deltaY: -80, cancelable: true
+    }));
+    wheel();
+    document.getElementById('resetViewBtn').click();
+    wheel();
+  });
+  await settled();
+  assert.ok(await ratio() > 1.35 ** 4, '同一轮滚轮事件应能中止重置动画');
+  await page.locator('#resetViewBtn').click();
+  await settled();
+  await page.evaluate(() => {
+    document.getElementById('zoomInBtn').click();
+    document.getElementById('zoomOutBtn').click();
+  });
+  await settled();
+  assert.ok(Math.abs(await ratio() - 1) < 1e-6, '连续放大再缩小应回到原始比例');
+}
+
 // 用单独绘制的选中线作为参照。叠加相邻省界后，线条实心部分仍应全部保持高亮。
 async function checkSelectedBorders(page) {
   const failures = await page.evaluate(() => {
@@ -187,6 +220,19 @@ async function checkDesktop() {
     const { viewport, baseScale } = State.mapViewState;
     return d3.zoomTransform(viewport.node()).k === baseScale && !viewport.classed('city-mode');
   });
+  await checkZoomButtons(page);
+  // 真实按下/松开之间 D3 会进入 interacting，不能让省级路径丢掉点击。
+  const point = await page.evaluate(() => {
+    for (let y = 100; y < innerHeight - 100; y += 10) {
+      for (let x = 385; x < innerWidth - 385; x += 10) {
+        const province = document.elementFromPoint(x, y);
+        if (province?.matches('path.province:not(.selected)')) return { x, y, id: province.id };
+      }
+    }
+  });
+  assert.ok(point);
+  await page.mouse.click(point.x, point.y, { delay: 60 });
+  assert.equal(await page.evaluate(() => State.selectedRegion?.id), point.id, '鼠标应能直接点击省份');
   const width = await provinceWidth(page);
   await page.mouse.move(640, 400);
   await page.mouse.down();

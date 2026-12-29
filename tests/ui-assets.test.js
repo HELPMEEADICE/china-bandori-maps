@@ -25,7 +25,10 @@ test('地图可独立启动，双击打开也能加载全部 Material 组件', (
   for (const dependency of ['./vendor/map-core.min.js', './provinces-data.js', './group-data.js']) {
     assert.ok(scripts.includes(dependency) && scripts.indexOf(dependency) < app, dependency);
   }
-  assert.ok(scripts.indexOf(entry) > app);
+  assert.ok(app >= 0);
+  assert.ok(!scripts.includes(entry), '首屏不应阻塞等待 Material 组件');
+  const init = read('app.js').split('async function init()')[1];
+  assert.ok(init.includes('renderChinaMap()') && init.indexOf(`loadScriptOnce('${entry}`) > init.indexOf('renderChinaMap()'));
   new Script(read('./vendor/map-core.min.js'));
   const bundle = read(entry);
   new Script(bundle); // file:// 下不能依赖外部模块导入。

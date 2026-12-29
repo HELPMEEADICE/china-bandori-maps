@@ -710,29 +710,22 @@ function hideMapBubble() {
 
 function placeMapBubble(anchorX, anchorY, transform, animate = false) {
   const bubble = document.getElementById('badgeBubble');
-  const mapEl = document.getElementById('map');
-  if (!bubble || !mapEl) return;
+  const view = State.mapViewState;
+  if (!bubble || !view) return;
 
   const rawX = transform.applyX(anchorX);
   const rawY = transform.applyY(anchorY);
-  const vw = mapEl.clientWidth || window.innerWidth;
-  const vh = mapEl.clientHeight || window.innerHeight;
 
   // 若锚点已随拖拽/缩放移出视口外，自动关闭气泡避免悬空或裁切。
-  if (bubble.classList.contains('open') && (rawX < -16 || rawX > vw + 16 || rawY < -16 || rawY > vh + 16)) {
+  if (bubble.classList.contains('open') && (rawX < -16 || rawX > view.width + 16 || rawY < -16 || rawY > view.height + 16)) {
     hideMapBubble();
     return;
   }
 
-  const margin = 12;
-  const halfW = Math.min((bubble.offsetWidth || 260) / 2, vw / 2 - margin);
-  const halfH = Math.min((bubble.offsetHeight || 160) / 2, vh / 2 - margin);
-  const clampedX = Math.max(halfW + margin, Math.min(vw - halfW - margin, rawX));
-  const clampedY = Math.max(halfH + margin, Math.min(vh - halfH - margin, rawY));
-
-  // 仅切换已打开的气泡时平滑移动，拖动和缩放时紧跟徽标。
+  // 交给 CSS 按气泡实时尺寸限制位置，手势每帧只更新锚点，避免强制布局。
   bubble.classList.toggle('instant-place', !animate);
-  bubble.style.translate = `${clampedX}px ${clampedY}px`;
+  bubble.style.setProperty('--bubble-x', `${rawX}px`);
+  bubble.style.setProperty('--bubble-y', `${rawY}px`);
 }
 
 function showMapBubble(region, anchorX, anchorY) {
@@ -745,13 +738,7 @@ function showMapBubble(region, anchorX, anchorY) {
   State.bubbleAnimToken++;
   const myToken = State.bubbleAnimToken;
   const isCurrentlyOpen = bubble.classList.contains('open');
-  let startRect;
-
-  if (isCurrentlyOpen) {
-    startRect = bubble.getBoundingClientRect();
-    bubble.style.width = `${startRect.width}px`;
-    bubble.style.height = `${startRect.height}px`;
-  }
+  const startRect = isCurrentlyOpen && bubble.getBoundingClientRect();
 
   const moreCount = rows.length - 12;
   bubble.innerHTML = `
@@ -786,6 +773,17 @@ function showMapBubble(region, anchorX, anchorY) {
   bubble.style.width = 'auto';
   bubble.style.height = 'auto';
 
+  function updateNames() {
+    // 在切换动画结束后按新宽度判断溢出，先集中读取尺寸再更新样式。
+    const names = Array.from(bubble.querySelectorAll('.bubble-name'), el =>
+      [el, el.parentElement.clientWidth - el.scrollWidth]);
+    for (const [el, travel] of names) {
+      if (travel >= -1) continue;
+      el.style.setProperty('--name-travel', `${travel}px`);
+      el.classList.add('marquee');
+    }
+  }
+
   if (isCurrentlyOpen) {
     const targetRect = bubble.getBoundingClientRect();
     bubble.style.width = `${startRect.width}px`;
@@ -802,6 +800,7 @@ function showMapBubble(region, anchorX, anchorY) {
       if (myToken === State.bubbleAnimToken) {
         bubble.style.width = '';
         bubble.style.height = '';
+        updateNames();
       }
     }, 420);
   }
@@ -810,10 +809,7 @@ function showMapBubble(region, anchorX, anchorY) {
     if (myToken !== State.bubbleAnimToken) return;
     bubble.inert = false;
     bubble.classList.add('open');
-    placeMapBubble(anchorX, anchorY, d3.zoomTransform(State.mapViewState.viewport.node()), isCurrentlyOpen);
-    bubble.querySelectorAll('.bubble-name').forEach(el => {
-      el.classList.toggle('marquee', el.scrollWidth > el.parentElement.clientWidth + 4);
-    });
+    if (!isCurrentlyOpen) updateNames();
   });
 }
 
@@ -1206,7 +1202,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
   const node = viewport.node();
   let frame = 0;
   let animFrame = 0;
-  let isAnimating = false;
+  let animationTarget = null;
   const geometry = svgEl.firstElementChild;
 
   function cancelZoomAnim() {
@@ -1214,7 +1210,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
       cancelAnimationFrame(animFrame);
       animFrame = 0;
     }
-    isAnimating = false;
+    animationTarget = null;
   }
 
   function paint(settled) {
@@ -1236,6 +1232,7 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
   const zoom = d3.zoom()
     .extent([[0, 0], [width, visibleHeight]])
     .scaleExtent([fitScale, Math.max(fitScale * 48, 64)])
+    .clickDistance(3)
     .translateExtent([[-padX, -padY], [CONFIG.BASE_WIDTH + padX, CONFIG.BASE_HEIGHT + bottomPadY]])
     .on('start', ({ sourceEvent }) => {
       if (sourceEvent) {
@@ -1251,20 +1248,23 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
         }
       }
     })
-    .on('zoom', () => {
+    .on('zoom', ({ sourceEvent }) => {
+      // 连续滚轮共用一次 start，用户随时可以接管正在进行的按钮动画。
+      if (sourceEvent && animationTarget) cancelZoomAnim();
       if (!frame) frame = requestAnimationFrame(() => paint(false));
     })
     .on('end', () => {
       // D3 的程序化变换在同一任务内发出 zoom 和 end，最后一帧只绘制一次。
       if (frame) cancelAnimationFrame(frame);
-      if (!isAnimating) node.classList.remove('interacting');
-      paint(!isAnimating);
+      if (!animationTarget) node.classList.remove('interacting');
+      paint(!animationTarget);
     });
 
   function animateTo(target, duration = 180) {
     cancelZoomAnim();
     const start = d3.zoomTransform(node);
     const constrainedTarget = zoom.constrain()(target, [[0, 0], [width, visibleHeight]], zoom.translateExtent());
+    animationTarget = constrainedTarget;
     const startTime = performance.now();
     const cx = centerX, cy = visibleHeight / 2;
     const startCenter = start.invert([cx, cy]);
@@ -1281,13 +1281,12 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
       const next = t < 1
         ? d3.zoomIdentity.translate(cx - mx * nextK, cy - my * nextK).scale(nextK)
         : constrainedTarget;
-      isAnimating = t < 1;
+      if (t === 1) animationTarget = null;
       viewport.call(zoom.transform, next);
       if (t < 1) {
         animFrame = requestAnimationFrame(step);
       } else {
         animFrame = 0;
-        isAnimating = false;
       }
     };
     animFrame = requestAnimationFrame(step);
@@ -1295,6 +1294,8 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
 
   zoom.animateTo = animateTo;
   zoom.cancelAnim = cancelZoomAnim;
+  // 连点时从上一个目标累加档位，动画仍从屏幕上的实际位置平滑衔接。
+  zoom.targetTransform = () => animationTarget || d3.zoomTransform(node);
 
   viewport.call(zoom).on('dblclick.zoom', null);
   return zoom;
@@ -1705,7 +1706,7 @@ function bindAllStaticEvents() {
   const stepScale = (factor) => {
     if (!State.mapViewState) return;
     const { viewport, zoom, center } = State.mapViewState;
-    const current = d3.zoomTransform(viewport.node());
+    const current = zoom.targetTransform();
     const [minK, maxK] = zoom.scaleExtent();
     const targetK = Math.max(minK, Math.min(maxK, current.k * factor));
     if (Math.abs(targetK - current.k) < 1e-4) return;
@@ -1761,16 +1762,20 @@ function bindAllStaticEvents() {
     if (State.selectedRegion?.name === '非地区') updateSummaryUI(State.currentDataSource);
     else selectRegion({ name: '非地区' });
   });
+  const calendarModal = document.getElementById('calendarModal');
+  document.getElementById('calendarModalClose')?.addEventListener('click', () => {
+    // 日历脚本下载中或下载失败时，关闭按钮也必须可用。
+    if (!globalThis.openBandoriCalendar) calendarModal.open = false;
+  });
   document.getElementById('calendarToggleBtn')?.addEventListener('click', async () => {
     if (typeof globalThis.openBandoriCalendar === 'function') return;
     globalThis.__upgradeBandoriDialogs?.();
-    const modal = document.getElementById('calendarModal');
     const list = document.getElementById('calendarEventList');
-    if (list && !list.childElementCount) list.innerHTML = '<div class="calendar-empty">正在加载活动数据…</div>';
-    if (modal) modal.open = true;
+    if (list) list.innerHTML = '<div class="calendar-empty">正在加载活动数据…</div>';
+    calendarModal.open = true;
     try {
       await loadScriptOnce('./calendar.js?v=7');
-      globalThis.openBandoriCalendar?.();
+      if (calendarModal.open) globalThis.openBandoriCalendar?.();
     } catch (error) {
       console.warn('活动日历脚本加载失败', error);
       if (list) list.innerHTML = '<div class="calendar-empty">活动日历加载失败，请稍后重试。</div>';
@@ -1865,6 +1870,8 @@ function bindAllStaticEvents() {
   document.addEventListener('click', (e) => { if (e.target !== refreshBtn) refreshBtn?.classList.remove('show'); }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    // Material 升级前没有原生 dialog 处理 Esc，撤销待打开的日历。
+    if (calendarModal.open && !calendarModal.matches(':defined')) calendarModal.open = false;
     refreshBtn?.classList.remove('show');
     if (State.activeBubbleState) hideMapBubble();
   });
@@ -1899,6 +1906,10 @@ async function init() {
   bindMobileSheetResize();
   applyMobileModeLayout();
   renderChinaMap(); // 首屏立即绘制省级底图，不等待远程 API
+  // 先下载地图与本地数据。基础按钮可直接响应，Material 组件在后台升级。
+  loadScriptOnce('./vendor/map-ui.min.js?v=3').catch(error => console.warn('界面组件加载失败', error));
+  const logo = document.getElementById('introLogo');
+  logo.src = logo.dataset.src;
   // 第三方访问计数器延迟到首屏空闲后再加载，避免拖慢 window.load 或抢占带宽。
   const loadCounter = () => {
     const counter = document.getElementById('introCounter');

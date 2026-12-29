@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:map": "node check-map.js",
+    "test:map": "node check-map.js && node check-overlays.js",
+    "bench:map": "node bench-map.js",
     "build": "npm run build:core && npm run build:ui",
     "build:core": "esbuild core.js --bundle --format=iife --target=es2020 --supported:template-literal=false --minify --alias:d3-transition=./zoom-immediate.js --alias:d3-interpolate=./zoom-immediate.js --outfile=../../vendor/map-core.min.js",
     "build:ui": "esbuild entry.js --bundle --format=iife --target=es2020 --supported:template-literal=false --minify --outfile=../../vendor/map-ui.min.js"

@@ -20,14 +20,21 @@
     <meta name="format-detection" content="telephone=no,email=no,address=no" />
     <link rel="preconnect" href="https://mapapi.enldm.cyou" crossorigin />
     
-    <link rel="stylesheet" href="./styles.css?v=md3e-1" />
-    <link rel="preload" as="font" type="font/woff2" href="./vendor/noto-sans-sc-ui.woff2" crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href="./vendor/roboto-latin.woff2" crossorigin />
+    <script>
+      // 静态站点可与脚本并行下载快照。直接打开文件时改由 local-groups.js 提供数据。
+      if (location.protocol !== 'file:') {
+        for (const href of ['./bandori.json', './bandori_polymerization.json']) {
+          const link = document.createElement('link');
+          Object.assign(link, { rel: 'preload', as: 'fetch', href, crossOrigin: 'anonymous' });
+          document.head.append(link);
+        }
+      }
+    </script>
+    <link rel="stylesheet" href="./styles.css?v=map-2" />
     <script defer src="./group-data.js?v=2" fetchpriority="high"></script>
-    <script defer src="./vendor/map-core.min.js?v=1" fetchpriority="high"></script>
+    <script defer src="./vendor/map-core.min.js?v=2" fetchpriority="high"></script>
     <script defer src="./provinces-data.js?v=3" fetchpriority="high"></script>
-    <script defer src="./app.js?v=md3e-1" fetchpriority="high"></script>
-    <script defer src="./vendor/map-ui.min.js?v=3" fetchpriority="low"></script>
+    <script defer src="./app.js?v=map-2" fetchpriority="high"></script>
     <link rel="dns-prefetch" href="https://mapapi.enldm.cyou" />
     <link rel="dns-prefetch" href="https://count.getloli.com" />
     <link rel="dns-prefetch" href="https://static.cloudflareinsights.com" />
@@ -129,11 +136,11 @@
             </div>
             <img
               id="introLogo"
-              src="./BanG_Dream!_logo.svg"
+              data-src="./BanG_Dream!_logo.svg"
               alt="BanG Dream! Logo"
               width="640"
               height="196"
-              fetchpriority="high"
+              fetchpriority="low"
               decoding="async"
             />
             <p class="card-body">
