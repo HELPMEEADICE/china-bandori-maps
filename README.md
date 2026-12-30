@@ -339,7 +339,7 @@ graph TD
 
 ### 更新界面资源
 
-部署时保留 `vendor/` 即可。图标以 SVG 内嵌在 `index.html` 中。HTTP 页面在下载地图脚本时预取两份群聊快照。页面用 `vendor/map-core.min.js` 中的 D3 初始化地图，随后再请求 Material Web 组件和简介图片。字体按需加载，地图和基础按钮可在组件升级前使用。
+部署时保留 `vendor/` 即可。图标以 SVG 内嵌在 `index.html` 中，首屏关键布局与主题令牌亦内联于文档头部以消除渲染阻塞。HTTP 页面在下载地图脚本时预取两份群聊快照，用 `vendor/map-core.min.js` 中的 D3 绘制省级底图后，再并行加载完整 `styles.css`、Material Web 组件和简介图片，并在页面 `load` 后按需载入精简 UI 字体子集，地图和基础按钮可在组件升级前使用。
 
 地图使用 `requestAnimationFrame` 实现按钮缩放。核心包只保留 D3 手势和即时变换，构建时通过 `tools/ui/zoom-immediate.js` 排除了 D3 过渡动画相关的依赖。如需引入 D3 的 `.transition()`，请先移除 `build:core` 的两个别名。调整组件或 D3 依赖后，在仓库根目录运行以下命令并提交更新后的脚本。
 
@@ -348,7 +348,7 @@ npm ci --prefix tools/ui
 npm run build --prefix tools/ui
 ```
 
-界面使用 Roboto 和 Noto Sans SC。首屏使用较小的 `vendor/noto-sans-sc-ui.woff2`，群聊列表、活动日历和市级地名按需使用 `vendor/noto-sans-sc.woff2`。未收录的字符会回退到系统字体。第三方资源版本和许可见 [vendor/LICENSES.txt](./vendor/LICENSES.txt)。
+界面使用静态实例化后的 Roboto 和 Noto Sans SC 字体子集（移除 `gvar` 变体表以减半体积并加速字形栅格化）。界面使用较小的 `vendor/noto-sans-sc-ui.woff2`，群聊列表、活动日历和市级地名按需使用 `vendor/noto-sans-sc.woff2`。未收录的字符会回退到系统字体。第三方资源版本和许可见 [vendor/LICENSES.txt](./vendor/LICENSES.txt)。
 
 仅调整首屏文案且所需字符已在现有字体中时，可以直接更新首屏子集。
 
@@ -412,7 +412,7 @@ flowchart LR
 
 地图数据已随站点提供，部署时无需构建。边界来自 [cn-atlas 0.1.2](https://github.com/BarbarossaWang/cn-atlas)（Amll，ISC，2023 年版），区县名称来自 [china-division 2.7.0](https://github.com/modood/Administrative-divisions-of-China)（modood，WTFPL）。市界经简化和投影后再合并为省界，南海诸岛采用插图展示。地图用于示意，未实时同步行政区划变更。
 
-`tools/build_map.py` 将省市路径以无损增量编码分别写入 `provinces-data.js` 和 `cities-data.js`。首屏只加载省级数据，放大地图、查看省份详情或搜索时再加载市级数据和匹配逻辑。完整的 `map-data.js` 供测试和字体构建使用。
+`tools/build_map.py` 将省市路径提取共享边界弧段去重并以跨弧段无损增量编码分别写入 `provinces-data.js` 和 `cities-data.js`（可用 `python tools/build_map.py --repack` 直接从 `map-data.js` 重新打包）。首屏只加载省级数据，放大地图、查看省份详情或搜索时再加载市级数据、匹配与市县渲染逻辑。完整的 `map-data.js` 供测试和字体构建使用。
 
 区县边界采用 Rui Cheng 的 [CTAmap](https://github.com/ruiduobao/shengshixian.com#引用) 2023 年县级数据。构建时将区县外沿与简化后的市界对齐。部署时请保留 `districts/` 目录和 `local-data.js`。HTTP 服务下只请求视口及其周边符合条件的城市分包，分包缺失时再加载备用数据包。
 
@@ -431,7 +431,7 @@ node --test "tests/*.test.js"
 
 `map-build/` 只用于临时存放原始数据，无需提交。切换倍率和群数门槛由 `app.js` 中的 `CITY_ZOOM`、`DISTRICT_ZOOM` 和 `DISTRICT_GROUP_THRESHOLD` 控制。
 
-构建时会预先计算各区域的外接矩形。浏览器缓存矢量路径，跳过视口外的区域。省市共用一张按需分配的离屏底图，像素缓存预算约 24 MB。拖动和缩放时只从覆盖当前视口、分辨率足够的底图裁取边界。超出范围、切换层级、主题或选区、更新数据时重新绘制，超出缓存预算时直接绘制矢量路径。标注与点击区域按当前变换同步更新，手势结束时以设备分辨率重绘完整边界。市级视图中最后描绘选中省份的轮廓，避免相邻省界覆盖高亮。
+构建时会预先计算各区域的外接矩形。浏览器缓存矢量路径，按填充与描边分批绘制并跳过视口外的区域。省市共用一张按需分配的离屏底图，像素缓存预算约 24 MB；手势期间根据放大、缩小或拖动方向动态分配采样率与视野余量，省级 SVG 徽标层同步使用 GPU 合成变换，市级地名采用多页单趟外沿精灵图集与空闲帧预热。超出范围、切换层级、主题或选区、更新数据时重新绘制，超出缓存预算时直接绘制矢量路径。标注与点击区域按当前变换同步更新，手势结束时以设备分辨率重绘完整边界。市级视图中最后描绘选中省份的轮廓，避免相邻省界覆盖高亮。
 
 ### 群聊加载流程
 

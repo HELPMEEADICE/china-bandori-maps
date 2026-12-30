@@ -1028,232 +1028,10 @@ function createMotionCache(w, h) {
 function createCityLayer(viewport, width, height, fitScale, drawMotion) {
   const viewportNode = viewport.node();
   const canvas = viewportCanvas(width, height, 'city-layer');
-  const ctx = canvas.getContext('2d');
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', '点击城市或区县查看群聊，点击数字预览群聊');
   viewportNode.append(canvas);
-
-  const hoverSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  hoverSvg.setAttribute('class', 'city-hover-layer');
-  hoverSvg.setAttribute('aria-hidden', 'true');
-  const hoverGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  const outlineEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  outlineEl.setAttribute('class', 'city-hover');
-  hoverGroup.append(outlineEl);
-  hoverSvg.append(hoverGroup);
-  viewportNode.append(hoverSvg);
-
-  const byId = new Map(citiesById);
-  const offsets = { hk: [6, 4], mc: [2, 6] };
-  const markers = cityRegions.map(region => {
-    const [dx, dy] = offsets[region.id] || [0, 0];
-    const name = region.province ? CityMatcher.shortName(region.name) : region.name;
-    return { id: region.id, name, dx, dy, x: region.x + dx, y: region.y + dy, count: regionRows(region).length };
-  }).sort((a, b) => b.count - a.count);
-  const model = {
-    w: width, h: height, markers, borders: BandoriMap.provinces, drawMotion,
-    regions: cityRegions.map(region => ({ id: region.id, d: region.d, bounds: region.bounds, count: regionRows(region).length })),
-    districts: new Map()
-  };
-
-  let colors, cached, layout;
-  const labelFont = Array.from(document.fonts || []).find(face => face.family.replace(/["']/g, '') === 'Noto Sans SC');
-  let fontPending = labelFont?.status === 'unloaded' || labelFont?.status === 'loading';
-  const dx = canvas.width / width, dy = canvas.height / height;
-  // 利用切到市级前的空闲帧分批预热地名精灵图集，消除首次跨过 3 倍时的集中文字排版卡顿。
-  let nextLabel = 0;
-  let prewarmHandle = 0;
-  function cancelPrewarm() {
-    if (!prewarmHandle) return;
-    if (typeof cancelIdleCallback === 'function') cancelIdleCallback(prewarmHandle);
-    else clearTimeout(prewarmHandle);
-    prewarmHandle = 0;
-  }
-  function schedulePrewarm() {
-    if (prewarmHandle || fontPending || nextLabel >= markers.length || !canvas.isConnected) return;
-    const run = (deadline) => {
-      prewarmHandle = 0;
-      if (!canvas.isConnected || fontPending || nextLabel >= markers.length) return;
-      if (viewportNode.classList.contains('interacting')) return;
-      const budget = typeof deadline?.timeRemaining === 'function' ? Math.min(4, Math.max(1.5, deadline.timeRemaining() - 1)) : 2;
-      nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, budget);
-      if (nextLabel < markers.length) schedulePrewarm();
-    };
-    prewarmHandle = typeof requestIdleCallback === 'function'
-      ? requestIdleCallback(run, { timeout: 200 })
-      : setTimeout(run, 16);
-  }
-  function prepareLabels() {
-    if (fontPending || nextLabel >= markers.length || cached) return;
-    nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, 2);
-    schedulePrewarm();
-  }
-
-  function setDistricts(incremental = false) {
-    const districts = incremental ? model.districts : new Map();
-    let added = false, visible = false;
-    for (const parent of State.districtParents) {
-      const { id } = parent;
-      if (districts.has(id)) continue;
-      const rows = State.districtData.get(id);
-      if (!rows) continue;
-      const regions = rows.map(district => {
-        byId.set(district.id, district);
-        return { ...district, count: regionRows(district).length };
-      });
-      districts.set(id, regions);
-      added = true;
-      // 预取数据可能在切换视口后才到达。只重绘当前层级可见的分包。
-      if (cached && districtsVisible(id, cached.level)) {
-        const { x, y, k } = cached.transform;
-        visible ||= intersects(parent, (-40 - x) / k, (-40 - y) / k, (width + 40 - x) / k, (height + 40 - y) / k);
-      }
-    }
-    if (incremental && !added) return false;
-    model.districts = districts;
-    const districtMarkers = [];
-    for (const rows of districts.values()) {
-      for (const { id, parentId, name, x, y, count } of rows) {
-        districtMarkers.push({ id, parentId, name, x, y, count });
-      }
-    }
-    model.markers = markers.concat(districtMarkers.sort((a, b) => b.count - a.count));
-    if (incremental && !visible) return false;
-    drawMotion.invalidate();
-    // 分包返回时鼠标可能一直停在市内。保留坐标，在新边界绘制后重新命中。
-    const pointer = lastPointerEvent;
-    clearHover();
-    lastPointerEvent = pointer;
-    cached = null;
-    return true;
-  }
-
-  function refreshCounts() {
-    for (const region of model.regions) region.count = regionRows(byId.get(region.id)).length;
-    for (const marker of markers) marker.count = regionRows(byId.get(marker.id)).length;
-    markers.sort((a, b) => b.count - a.count);
-    setDistricts();
-  }
-
-  function districtLevel(transform) {
-    return transform.k >= fitScale * CONFIG.DISTRICT_ZOOM ? 2 : 1;
-  }
-
-  function refresh() {
-    const style = getComputedStyle(canvas);
-    const color = key => style.getPropertyValue('--md-sys-color-' + key).trim();
-    colors = {
-      fill: style.getPropertyValue('--pink-1'), empty: style.color, selected: style.getPropertyValue('--pink-4'),
-      border: color('surface-container-lowest'), primary: color('primary'),
-      onPrimary: color('on-primary'), text: color('on-surface'),
-      outline: color('outline-variant'), insetText: color('on-surface-variant'),
-      font: style.fontFamily
-    };
-    nextLabel = 0;
-  }
-
-  function update(transform, settled) {
-    const selectedId = State.selectedRegion?.id;
-    if (cached && cached.transform === transform && cached.colors === colors && cached.fontPending === fontPending &&
-        cached.selectedId === selectedId && (cached.settled || !settled)) return;
-    const frame = { transform, colors, selectedId, level: districtLevel(transform), settled, fontPending };
-    layout = paintCityFrame(ctx, model, frame);
-    cached = frame;
-    if (lastPointerEvent && !hovered && !hoverRaf && settled) updateHover();
-  }
-
-  function destroy() {
-    cancelPrewarm();
-    clearHover();
-    canvas.remove();
-    hoverSvg.remove();
-  }
-
-  function hit(event) {
-    if (!cached) return;
-    const [x, y] = d3.pointer(event, viewportNode);
-    const point = cached.transform.invert([x, y]);
-    const level = cached.level;
-    const marker = hitCityMarker(layout, x, y);
-    if (marker) {
-      const region = byId.get(marker.id);
-      if (region && (!region.parentId || districtsVisible(region.parentId, level))) return { region, badge: marker.badge };
-    }
-    const contains = region => intersects(region, ...point, ...point) && ctx.isPointInPath(regionPath(region), ...point);
-    // 快速路径：优先检测上一次命中的区域，常见指针移动 O(1) 返回。
-    if (hovered) {
-      if (hovered.parentId) {
-        if (model.districts.has(hovered.parentId) && districtsVisible(hovered.parentId, level) && contains(hovered)) return { region: hovered };
-      } else if ((!model.districts.has(hovered.id) || !districtsVisible(hovered.id, level)) && contains(hovered)) {
-        return { region: hovered };
-      }
-    }
-    for (const region of cityRegions) {
-      if (!contains(region)) continue;
-      if (districtsVisible(region.id, level)) {
-        const district = model.districts.get(region.id)?.find(contains);
-        if (district) return { region: byId.get(district.id) };
-      }
-      return { region };
-    }
-  }
-
-  // 悬停只改独立叠层中的一个高亮轮廓，按帧合并指针事件，手势期间跳过命中测试。
-  let hovered = null;
-  let hoverRaf = 0;
-  let lastPointerEvent = null;
-  function clearHover() {
-    if (hoverRaf) {
-      cancelAnimationFrame(hoverRaf);
-      hoverRaf = 0;
-    }
-    lastPointerEvent = null;
-    if (!hovered) return;
-    hovered = null;
-    outlineEl.removeAttribute('d');
-    canvas.style.cursor = '';
-    d3.select('#tooltip').style('opacity', 0);
-  }
-  canvas.onpointerleave = clearHover;
-  canvas.onpointermove = event => {
-    if (event.pointerType === 'touch' || viewportNode.classList.contains('interacting')) return;
-    lastPointerEvent = { clientX: event.clientX, clientY: event.clientY };
-    if (!hoverRaf) hoverRaf = requestAnimationFrame(updateHover);
-  };
-  function updateHover() {
-    hoverRaf = 0;
-    const ev = lastPointerEvent;
-    if (!ev || viewportNode.classList.contains('interacting')) return;
-    const region = hit(ev)?.region;
-    if (!region) return clearHover();
-    if (region === hovered) return positionTooltip(ev);
-    hovered = region;
-    canvas.style.cursor = 'pointer';
-    const t = cached.transform;
-    hoverGroup.setAttribute('transform', `translate(${t.x},${t.y}) scale(${t.k})`);
-    outlineEl.setAttribute('d', region.d);
-    showRegionTooltip(ev, region);
-  }
-  canvas.onclick = event => {
-    const target = hit(event);
-    if (target?.badge) clickBadge(event, target.region, target.badge.x, target.badge.y);
-    else if (target) selectRegion(target.region);
-  };
-
-  refresh();
-  if (State.districtData.size) setDistricts();
-  // 只为最终字体生成图集。下载期间先直接绘字，已缓存字体无需再重绘。
-  if (fontPending) labelFont.load().catch(() => { /* 保留系统字体。 */ }).then(() => {
-    fontPending = false;
-    if (!canvas.isConnected) return;
-    if (cached && viewportNode.classList.contains('city-mode') && !viewportNode.classList.contains('interacting')) {
-      update(d3.zoomTransform(viewportNode), true);
-    } else if (!cached) {
-      schedulePrewarm();
-    }
-  });
-  else schedulePrewarm();
-  return { update, refresh, refreshCounts, setDistricts, clearHover, destroy, prepareLabels };
+  return createCityLayerCore(canvas, viewport, width, height, fitScale, drawMotion);
 }
 
 // 省级底图与 SVG 的徽标和命中路径使用同一个变换。
@@ -1612,55 +1390,7 @@ function renderChinaMap() {
 // ==========================================
 // 6. 数据请求 (Data Fetching)
 // ==========================================
-async function readDistricts(parentId) {
-  const key = `districts/${parentId}.json`;
-  if (location.protocol !== 'file:') {
-    try {
-      const response = await fetch(`./${key}?v=1`);
-      if (response.ok) {
-        const rows = await response.json();
-        if (Array.isArray(rows) && rows.length) return rows;
-      }
-    } catch {
-      // 静态服务缺少分包或返回了 HTML 时，改用随站点提供的边界。
-    }
-  }
-  await loadScriptOnce('./local-data.js?v=2');
-  return globalThis.BandoriLocalData[key]();
-}
-
-function indexCitiesAndDistricts() {
-  State.cityGroupsMap = new Map();
-  State.rowCities = new Map();
-  State.districtGroupsMap = new Map();
-  State.rowDistricts = new Map();
-  if (!citySupportReady) return;
-
-  for (const item of State.bandoriRows) {
-    const key = item.type === 'non-regional'
-      ? '__non_regional__'
-      : Utils.normalizeProvinceName(item.province);
-    if (!key) continue;
-
-    // 城市索引只引用已经去重的原记录，省级及全局列表仍保留未匹配的群。
-    const city = matchCity(item, key);
-    if (city) {
-      State.rowCities.set(item, city);
-      if (!State.cityGroupsMap.has(city.id)) State.cityGroupsMap.set(city.id, []);
-      State.cityGroupsMap.get(city.id).push(item);
-    }
-    // 区县归属只影响下一级及文字搜索。直辖市直接从省级记录匹配。
-    const district = matchDistrict(item, city?.id || provinces.get(key)?.id);
-    if (!district) continue;
-    State.rowDistricts.set(item, district);
-    if (!State.districtGroupsMap.has(district.id)) State.districtGroupsMap.set(district.id, []);
-    State.districtGroupsMap.get(district.id).push(item);
-  }
-
-  // 群数门槛只在数据更新时变化。手势期间只遍历符合条件的少量城市。
-  State.districtParents = cityRegions.filter(region => BandoriMap.districts[region.id] &&
-    (!region.province || regionRows(region).length > CONFIG.DISTRICT_GROUP_THRESHOLD));
-}
+let districtFrame = 0;
 
 function ensureCitySupport() {
   if (citySupportReady) return Promise.resolve(true);
@@ -1669,10 +1399,10 @@ function ensureCitySupport() {
   const mapFont = Array.from(document.fonts || []).find(face => face.family.replace(/["']/g, '') === 'Noto Sans SC');
   if (mapFont && mapFont.status === 'unloaded') mapFont.load().catch(() => {});
   citySupportPromise = Promise.all([
-    loadScriptOnce('./cities-data.js?v=3'),
+    loadScriptOnce('./cities-data.js?v=4'),
     loadScriptOnce('./locations.js?v=1'),
     loadScriptOnce('./city-matcher.js?v=6'),
-    loadScriptOnce('./city-renderer.js?v=11'),
+    loadScriptOnce('./city-renderer.js?v=12'),
   ]).then(() => {
     subdivided = new Set(BandoriMap.cities.map(c => c.province));
     matchCity = CityMatcher.create(BandoriMap.cities);
@@ -1694,43 +1424,6 @@ function ensureCitySupport() {
     return false;
   });
   return citySupportPromise;
-}
-
-function ensureDistrictsForView(transform, width, height, fitScale) {
-  if (!citySupportReady || !BandoriMap.districts) return;
-  const needAll = transform.k >= fitScale * (CONFIG.DISTRICT_ZOOM * 0.65);
-  const pad = 256;
-  const { x, y, k } = transform;
-  const left = (-x - pad) / k, top = (-y - pad) / k;
-  const right = left + (width + 2 * pad) / k, bottom = top + (height + 2 * pad) / k;
-
-  for (const region of State.districtParents) {
-    const parentId = region.id;
-    if (!needAll && parentId !== 'cq') continue;
-    if (State.districtData.has(parentId) || State.loadingDistrictParents.has(parentId)) continue;
-    if (!boundsIntersect(region, left, top, right, bottom)) continue;
-    loadDistrict(parentId);
-  }
-}
-
-// 边界与群聊数据无关。保留已加载的几何和在途请求，按当前门槛取用，同一帧合并更新。
-let districtFrame = 0;
-async function loadDistrict(parentId) {
-  State.loadingDistrictParents.add(parentId);
-  try {
-    const rows = await readDistricts(parentId);
-    State.districtData.set(parentId, rows.map(row => ({ ...row, parentId })));
-    if (!districtFrame) {
-      districtFrame = requestAnimationFrame(() => {
-        districtFrame = 0;
-        State.mapViewState?.districtsReady();
-      });
-    }
-  } catch (error) {
-    console.warn(`无法加载${citiesById.get(parentId)?.name || parentId}区县边界，保留全市视图`, error);
-  } finally {
-    State.loadingDistrictParents.delete(parentId);
-  }
 }
 
 let latestGroupRequest = 0;
@@ -1764,7 +1457,7 @@ function applyGroupData(rows, source) {
     State.provinceGroupsMap.get(key).push(item);
   });
 
-  indexCitiesAndDistricts();
+  if (citySupportReady) indexCitiesAndDistricts();
   const eligible = region => !region?.parentId || State.districtParents.some(r => r.id === region.parentId);
   if (!eligible(State.selectedRegion)) {
     selectRegion(parentRegion(State.selectedRegion));
@@ -2069,12 +1762,19 @@ async function init() {
   bindMobileSheetResize();
   applyMobileModeLayout();
   renderChinaMap(); // 首屏立即绘制省级底图，不等待远程 API
-  // 先下载地图与本地数据。基础按钮可直接响应，Material 组件在后台升级。
-  loadScriptOnce('./vendor/map-ui.min.js?v=3').catch(error => console.warn('界面组件加载失败', error));
+  // 首屏关键布局已内联，待省级底图绘制完成后再并行加载完整样式、Material 组件与 Logo，避免抢占首屏地图带宽。
+  const fullCss = document.createElement('link');
+  fullCss.rel = 'stylesheet';
+  fullCss.href = './styles.css?v=map-3';
+  document.head.append(fullCss);
+  loadScriptOnce('./vendor/map-ui.min.js?v=4').catch(error => console.warn('界面组件加载失败', error));
   const logo = document.getElementById('introLogo');
   logo.src = logo.dataset.src;
-  // 第三方计数器在本地资源加载后再发起，隐藏下载期间的破图占位。
-  const loadCounter = () => {
+  // 界面字体子集与第三方计数器在首屏及组件加载完成后再后台加载。
+  const loadDeferredExtras = () => {
+    const fontStyle = document.createElement('style');
+    fontStyle.textContent = '@font-face{font-family:"Roboto";src:url("./vendor/roboto-latin.woff2") format("woff2");font-weight:400;font-display:swap}@font-face{font-family:"Noto Sans SC UI";src:url("./vendor/noto-sans-sc-ui.woff2") format("woff2");font-weight:400;font-display:swap}';
+    document.head.append(fontStyle);
     const counter = document.getElementById('introCounter');
     if (counter && !counter.getAttribute('src') && counter.dataset.src) {
       counter.onload = () => counter.classList.add('loaded');
@@ -2082,8 +1782,8 @@ async function init() {
     }
   };
   window.addEventListener('load', () => {
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(loadCounter, { timeout: 2500 });
-    else setTimeout(loadCounter, 300);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(loadDeferredExtras, { timeout: 1500 });
+    else setTimeout(loadDeferredExtras, 100);
   }, { once: true });
   const pending = initialGroupRequests;
   initialGroupRequests = null;

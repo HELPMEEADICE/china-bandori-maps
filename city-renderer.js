@@ -420,7 +420,7 @@ function drawMarkersDirect(ctx, badgeList, labelList, colors, moving, fastFallba
     ctx.fillStyle = marker.parentId ? colors.primary : colors.onPrimary;
     ctx.fillText(marker.count > 99 ? '99+' : marker.count, x, y + 0.5);
   }
-  ctx.font = `600 12px ${colors.font}`;
+  ctx.font = `${fastFallback ? 400 : 600} 12px ${colors.font}`;
   ctx.strokeStyle = colors.border;
   ctx.lineWidth = 3;
   ctx.fillStyle = colors.text;
@@ -637,6 +637,309 @@ function paintCityFrame(ctx, model, frame) {
   drawCityMarkers(ctx, layout, frame, dx, dy);
   ctx.resetTransform();
   return layout;
+}
+
+// 供 app.js 在按需加载市级资源后挂载市/区县图层与分包调度，减少首屏关键脚本体积。
+function createCityLayerCore(canvas, viewport, width, height, fitScale, drawMotion) {
+  const viewportNode = viewport.node();
+  const ctx = canvas.getContext('2d');
+  const hoverSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  hoverSvg.setAttribute('class', 'city-hover-layer');
+  hoverSvg.setAttribute('aria-hidden', 'true');
+  const hoverGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const outlineEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  outlineEl.setAttribute('class', 'city-hover');
+  hoverGroup.append(outlineEl);
+  hoverSvg.append(hoverGroup);
+  viewportNode.append(hoverSvg);
+
+  const byId = new Map(citiesById);
+  const offsets = { hk: [6, 4], mc: [2, 6] };
+  const markers = cityRegions.map(region => {
+    const [dx, dy] = offsets[region.id] || [0, 0];
+    const name = region.province ? CityMatcher.shortName(region.name) : region.name;
+    return { id: region.id, name, dx, dy, x: region.x + dx, y: region.y + dy, count: regionRows(region).length };
+  }).sort((a, b) => b.count - a.count);
+  const model = {
+    w: width, h: height, markers, borders: BandoriMap.provinces, drawMotion,
+    regions: cityRegions.map(region => ({ id: region.id, d: region.d, bounds: region.bounds, count: regionRows(region).length })),
+    districts: new Map()
+  };
+
+  let colors, cached, layout;
+  const labelFont = Array.from(document.fonts || []).find(face => face.family.replace(/["']/g, '') === 'Noto Sans SC');
+  let fontPending = labelFont?.status === 'unloaded' || labelFont?.status === 'loading';
+  const dx = canvas.width / width, dy = canvas.height / height;
+  let nextLabel = 0;
+  let prewarmHandle = 0;
+  function cancelPrewarm() {
+    if (!prewarmHandle) return;
+    if (typeof cancelIdleCallback === 'function') cancelIdleCallback(prewarmHandle);
+    else clearTimeout(prewarmHandle);
+    prewarmHandle = 0;
+  }
+  function schedulePrewarm() {
+    if (prewarmHandle || fontPending || nextLabel >= markers.length || !canvas.isConnected) return;
+    const run = (deadline) => {
+      prewarmHandle = 0;
+      if (!canvas.isConnected || fontPending || nextLabel >= markers.length) return;
+      if (viewportNode.classList.contains('interacting')) return;
+      const budget = typeof deadline?.timeRemaining === 'function' ? Math.min(4, Math.max(1.5, deadline.timeRemaining() - 1)) : 2;
+      nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, budget);
+      if (nextLabel < markers.length) schedulePrewarm();
+    };
+    prewarmHandle = typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(run, { timeout: 200 })
+      : setTimeout(run, 16);
+  }
+  function prepareLabels() {
+    if (fontPending || nextLabel >= markers.length || cached) return;
+    nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, 2);
+    schedulePrewarm();
+  }
+
+  function setDistricts(incremental = false) {
+    const districts = incremental ? model.districts : new Map();
+    let added = false, visible = false;
+    for (const parent of State.districtParents) {
+      const { id } = parent;
+      if (districts.has(id)) continue;
+      const rows = State.districtData.get(id);
+      if (!rows) continue;
+      const regions = rows.map(district => {
+        byId.set(district.id, district);
+        return { ...district, count: regionRows(district).length };
+      });
+      districts.set(id, regions);
+      added = true;
+      if (cached && districtsVisible(id, cached.level)) {
+        const { x, y, k } = cached.transform;
+        visible ||= intersects(parent, (-40 - x) / k, (-40 - y) / k, (width + 40 - x) / k, (height + 40 - y) / k);
+      }
+    }
+    if (incremental && !added) return false;
+    model.districts = districts;
+    const districtMarkers = [];
+    for (const rows of districts.values()) {
+      for (const { id, parentId, name, x, y, count } of rows) {
+        districtMarkers.push({ id, parentId, name, x, y, count });
+      }
+    }
+    model.markers = markers.concat(districtMarkers.sort((a, b) => b.count - a.count));
+    if (incremental && !visible) return false;
+    drawMotion.invalidate();
+    const pointer = lastPointerEvent;
+    clearHover();
+    lastPointerEvent = pointer;
+    cached = null;
+    return true;
+  }
+
+  function refreshCounts() {
+    for (const region of model.regions) region.count = regionRows(byId.get(region.id)).length;
+    for (const marker of markers) marker.count = regionRows(byId.get(marker.id)).length;
+    markers.sort((a, b) => b.count - a.count);
+    setDistricts();
+  }
+
+  function districtLevel(transform) {
+    return transform.k >= fitScale * CONFIG.DISTRICT_ZOOM ? 2 : 1;
+  }
+
+  function refresh() {
+    const style = getComputedStyle(canvas);
+    const color = key => style.getPropertyValue('--md-sys-color-' + key).trim();
+    colors = {
+      fill: style.getPropertyValue('--pink-1'), empty: style.color, selected: style.getPropertyValue('--pink-4'),
+      border: color('surface-container-lowest'), primary: color('primary'),
+      onPrimary: color('on-primary'), text: color('on-surface'),
+      outline: color('outline-variant'), insetText: color('on-surface-variant'),
+      font: style.fontFamily
+    };
+    nextLabel = 0;
+  }
+
+  function update(transform, settled) {
+    const selectedId = State.selectedRegion?.id;
+    if (cached && cached.transform === transform && cached.colors === colors && cached.fontPending === fontPending &&
+        cached.selectedId === selectedId && (cached.settled || !settled)) return;
+    const frame = { transform, colors, selectedId, level: districtLevel(transform), settled, fontPending };
+    layout = paintCityFrame(ctx, model, frame);
+    cached = frame;
+    if (lastPointerEvent && !hovered && !hoverRaf && settled) updateHover();
+  }
+
+  function destroy() {
+    cancelPrewarm();
+    clearHover();
+    canvas.remove();
+    hoverSvg.remove();
+  }
+
+  function hit(event) {
+    if (!cached) return;
+    const [x, y] = d3.pointer(event, viewportNode);
+    const point = cached.transform.invert([x, y]);
+    const level = cached.level;
+    const marker = hitCityMarker(layout, x, y);
+    if (marker) {
+      const region = byId.get(marker.id);
+      if (region && (!region.parentId || districtsVisible(region.parentId, level))) return { region, badge: marker.badge };
+    }
+    const contains = region => intersects(region, ...point, ...point) && ctx.isPointInPath(regionPath(region), ...point);
+    if (hovered) {
+      if (hovered.parentId) {
+        if (model.districts.has(hovered.parentId) && districtsVisible(hovered.parentId, level) && contains(hovered)) return { region: hovered };
+      } else if ((!model.districts.has(hovered.id) || !districtsVisible(hovered.id, level)) && contains(hovered)) {
+        return { region: hovered };
+      }
+    }
+    for (const region of cityRegions) {
+      if (!contains(region)) continue;
+      if (districtsVisible(region.id, level)) {
+        const district = model.districts.get(region.id)?.find(contains);
+        if (district) return { region: byId.get(district.id) };
+      }
+      return { region };
+    }
+  }
+
+  let hovered = null;
+  let hoverRaf = 0;
+  let lastPointerEvent = null;
+  function clearHover() {
+    if (hoverRaf) {
+      cancelAnimationFrame(hoverRaf);
+      hoverRaf = 0;
+    }
+    lastPointerEvent = null;
+    if (!hovered) return;
+    hovered = null;
+    outlineEl.removeAttribute('d');
+    canvas.style.cursor = '';
+    d3.select('#tooltip').style('opacity', 0);
+  }
+  canvas.onpointerleave = clearHover;
+  canvas.onpointermove = event => {
+    if (event.pointerType === 'touch' || viewportNode.classList.contains('interacting')) return;
+    lastPointerEvent = { clientX: event.clientX, clientY: event.clientY };
+    if (!hoverRaf) hoverRaf = requestAnimationFrame(updateHover);
+  };
+  function updateHover() {
+    hoverRaf = 0;
+    const ev = lastPointerEvent;
+    if (!ev || viewportNode.classList.contains('interacting')) return;
+    const region = hit(ev)?.region;
+    if (!region) return clearHover();
+    if (region === hovered) return positionTooltip(ev);
+    hovered = region;
+    canvas.style.cursor = 'pointer';
+    const t = cached.transform;
+    hoverGroup.setAttribute('transform', `translate(${t.x},${t.y}) scale(${t.k})`);
+    outlineEl.setAttribute('d', region.d);
+    showRegionTooltip(ev, region);
+  }
+  canvas.onclick = event => {
+    const target = hit(event);
+    if (target?.badge) clickBadge(event, target.region, target.badge.x, target.badge.y);
+    else if (target) selectRegion(target.region);
+  };
+
+  refresh();
+  if (State.districtData.size) setDistricts();
+  if (fontPending) labelFont.load().catch(() => { /* 保留系统字体。 */ }).then(() => {
+    fontPending = false;
+    if (!canvas.isConnected) return;
+    if (cached && viewportNode.classList.contains('city-mode') && !viewportNode.classList.contains('interacting')) {
+      update(d3.zoomTransform(viewportNode), true);
+    } else if (!cached) {
+      schedulePrewarm();
+    }
+  });
+  else schedulePrewarm();
+  return { update, refresh, refreshCounts, setDistricts, clearHover, destroy, prepareLabels };
+}
+
+async function readDistricts(parentId) {
+  const key = `districts/${parentId}.json`;
+  if (location.protocol !== 'file:') {
+    try {
+      const response = await fetch(`./${key}?v=1`);
+      if (response.ok) {
+        const rows = await response.json();
+        if (Array.isArray(rows) && rows.length) return rows;
+      }
+    } catch {
+      // 静态服务缺少分包或返回了 HTML 时，改用随站点提供的边界。
+    }
+  }
+  await loadScriptOnce('./local-data.js?v=2');
+  return globalThis.BandoriLocalData[key]();
+}
+
+function indexCitiesAndDistricts() {
+  State.cityGroupsMap = new Map();
+  State.rowCities = new Map();
+  State.districtGroupsMap = new Map();
+  State.rowDistricts = new Map();
+  if (!citySupportReady) return;
+
+  for (const item of State.bandoriRows) {
+    const key = item.type === 'non-regional'
+      ? '__non_regional__'
+      : Utils.normalizeProvinceName(item.province);
+    if (!key) continue;
+
+    const city = matchCity(item, key);
+    if (city) {
+      State.rowCities.set(item, city);
+      if (!State.cityGroupsMap.has(city.id)) State.cityGroupsMap.set(city.id, []);
+      State.cityGroupsMap.get(city.id).push(item);
+    }
+    const district = matchDistrict(item, city?.id || provinces.get(key)?.id);
+    if (!district) continue;
+    State.rowDistricts.set(item, district);
+    if (!State.districtGroupsMap.has(district.id)) State.districtGroupsMap.set(district.id, []);
+    State.districtGroupsMap.get(district.id).push(item);
+  }
+
+  State.districtParents = cityRegions.filter(region => BandoriMap.districts[region.id] &&
+    (!region.province || regionRows(region).length > CONFIG.DISTRICT_GROUP_THRESHOLD));
+}
+
+function ensureDistrictsForView(transform, width, height, fitScale) {
+  if (!citySupportReady || !BandoriMap.districts) return;
+  const needAll = transform.k >= fitScale * (CONFIG.DISTRICT_ZOOM * 0.65);
+  const pad = 256;
+  const { x, y, k } = transform;
+  const left = (-x - pad) / k, top = (-y - pad) / k;
+  const right = left + (width + 2 * pad) / k, bottom = top + (height + 2 * pad) / k;
+
+  for (const region of State.districtParents) {
+    const parentId = region.id;
+    if (!needAll && parentId !== 'cq') continue;
+    if (State.districtData.has(parentId) || State.loadingDistrictParents.has(parentId)) continue;
+    if (!intersects(region, left, top, right, bottom)) continue;
+    loadDistrict(parentId);
+  }
+}
+
+async function loadDistrict(parentId) {
+  State.loadingDistrictParents.add(parentId);
+  try {
+    const rows = await readDistricts(parentId);
+    State.districtData.set(parentId, rows.map(row => ({ ...row, parentId })));
+    if (!districtFrame) {
+      districtFrame = requestAnimationFrame(() => {
+        districtFrame = 0;
+        State.mapViewState?.districtsReady();
+      });
+    }
+  } catch (error) {
+    console.warn(`无法加载${citiesById.get(parentId)?.name || parentId}区县边界，保留全市视图`, error);
+  } finally {
+    State.loadingDistrictParents.delete(parentId);
+  }
 }
 
 if (typeof module !== 'undefined') {

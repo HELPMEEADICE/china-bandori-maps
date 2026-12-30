@@ -5,11 +5,6 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import numpy as np
-import shapefile
-import shapely as geo
-from shapely.geometry import shape
-
 
 # 保留原地图的省份 ID，直辖市直接关联下辖区县。
 PROVINCES = {
@@ -30,6 +25,7 @@ PROVINCES = {
 
 def project(points):
     """Albers 等积圆锥投影，中央经线 105°，标准纬线 25°、47°。"""
+    import numpy as np
     lon, lat = np.radians(points.T)
     a, b = np.sin(np.radians([25, 47]))
     n = (a + b) / 2
@@ -39,6 +35,8 @@ def project(points):
 
 
 def fit(geometries, x, y, width, height):
+    import numpy as np
+    import shapely as geo
     left, top, right, bottom = geo.total_bounds(geometries)
     scale = min(width / (right - left), height / (bottom - top))
     center = np.array([(left + right) / 2, (top + bottom) / 2])
@@ -47,6 +45,8 @@ def fit(geometries, x, y, width, height):
 
 
 def region(code, name, geometry, precision=1):
+    import numpy as np
+    import shapely as geo
     # 最大内切圆的圆心不会像包围盒中心那样落在海里或邻市。
     main = max(geo.get_parts(geometry), key=lambda p: p.area)
     x, y = geo.maximum_inscribed_circle(main, tolerance=0.05).coords[0]
@@ -76,6 +76,9 @@ def district_names(source):
 
 
 def build(source, districts):
+    import numpy as np
+    import shapely as geo
+    from shapely.geometry import shape
     features = json.loads(source.read_text(encoding="utf-8"))["features"]
     records = {f["properties"]["id"]: f for f in features}
     codes = sorted(records)
@@ -110,6 +113,7 @@ def build(source, districts):
 
 
 def align_districts(shapes, parent):
+    import shapely as geo
     # 市界已经按全图比例简化。用原市界和区县边界共同分割平面，将沿边小碎片
     # 合回最近的区县。这样放大时市界与区县外沿重合，不会露出双线或底色。
     parent = geo.set_precision(geo.set_precision(parent, 0.1), 0.01)
@@ -127,6 +131,9 @@ def align_districts(shapes, parent):
 
 
 def build_districts(source, output, parents, mainland_fit, inset_fit):
+    import shapefile
+    import shapely as geo
+    from shapely.geometry import shape
     groups = defaultdict(list)
     directory = {}
     with shapefile.Reader(str(source)) as features:
@@ -156,81 +163,150 @@ def build_districts(source, output, parents, mainland_fit, inset_fit):
     return directory
 
 
-def encode_path(path):
-    """省市坐标已精确到 0.1 px，逐环存储整数增量，不再简化或舍入。"""
-    def encode_delta(delta):
-        # ZigZag 将小负数和小正数映射到小整数。每字符载荷 5 位，第 6 位表示继续。
-        value = 2 * abs(delta) - (delta < 0)
-        while value >= 32:
-            yield chr(35 + 32 + (value & 31))
-            value >>= 5
-        yield chr(35 + value)
+def _enc_delta(delta, alph):
+    """ZigZag + 58终结/32续字节编码，覆盖92%以上坐标增量为单字符。"""
+    value = 2 * abs(delta) - (delta < 0)
+    chars = []
+    while value >= 58:
+        chars.append(alph[58 + (value & 31)])
+        value >>= 5
+    chars.append(alph[value])
+    return "".join(chars)
 
-    rings = []
-    for ring in path[1:-1].split("ZM"):
-        x = y = 0
+
+def pack_shared_arcs(rows):
+    """提取省市共享边界弧段去重并无损增量编码，解码后与 map-data.js 逐字符一致。"""
+    alph = [chr(c) for c in range(35, 127) if c != 92]
+    rings_all = []
+    edge_rings = defaultdict(list)
+    pt_adj = defaultdict(set)
+    for ri, row in enumerate(rows):
+        row_rings = []
+        for ring in row["d"][1:-1].split("ZM"):
+            pts = []
+            for point in ring.split():
+                a, b = (float(n) * 10 for n in point.split(","))
+                assert a.is_integer() and b.is_integer(), point
+                pts.append((int(a), int(b)))
+            row_rings.append(pts)
+            n = len(pts)
+            for i in range(n):
+                a, b = pts[i], pts[(i + 1) % n]
+                pt_adj[a].add(b)
+                pt_adj[b].add(a)
+                key = (a, b) if a < b else (b, a)
+                edge_rings[key].append((ri, len(row_rings) - 1))
+        rings_all.append(row_rings)
+
+    junctions = set()
+    for p, neigh in pt_adj.items():
+        if len(neigh) != 2:
+            junctions.add(p)
+        else:
+            n1, n2 = list(neigh)
+            k1 = (p, n1) if p < n1 else (n1, p)
+            k2 = (p, n2) if p < n2 else (n2, p)
+            if set(edge_rings[k1]) != set(edge_rings[k2]):
+                junctions.add(p)
+
+    arc_map = {}
+    arcs = []
+
+    def intern_arc(pts):
+        t = tuple(pts)
+        if t in arc_map:
+            return arc_map[t]
+        rt = tuple(reversed(pts))
+        if rt in arc_map:
+            return ~arc_map[rt]
+        idx = len(arcs)
+        arcs.append(pts)
+        arc_map[t] = idx
+        return idx
+
+    packed_rows = []
+    for ri, row in enumerate(rows):
+        r_compact = []
+        for pts in rings_all[ri]:
+            n = len(pts)
+            j_idx = [i for i, p in enumerate(pts) if p in junctions]
+            if not j_idx:
+                r_compact.append([intern_arc(pts + [pts[0]])])
+            else:
+                rot = (n - j_idx[0]) % n
+                segs = []
+                for k in range(len(j_idx)):
+                    s = j_idx[k]
+                    e = j_idx[(k + 1) % len(j_idx)]
+                    seg = pts[s:e + 1] if s < e else pts[s:] + pts[:e + 1]
+                    segs.append(intern_arc(seg))
+                r_compact.append(segs if rot == 0 else [segs, rot])
+        meta = {k: v for k, v in row.items() if k != "d"}
+        meta["a"] = r_compact
+        packed_rows.append(meta)
+
+    arc_strs = []
+    # 跨弧段连续做坐标增量（不再每条弧段归零），大幅缩短南海/浙江等数百座小岛弧段的起点编码。
+    x = y = 0
+    for pts in arcs:
         chars = []
-        for point in ring.split():
-            a, b = (float(n) * 10 for n in point.split(","))
-            assert a.is_integer() and b.is_integer(), point
-            chars.extend(encode_delta(int(a) - x))
-            chars.extend(encode_delta(int(b) - y))
-            x, y = int(a), int(b)
-        rings.append("".join(chars))
-    return "!".join(rings)
+        for a, b in pts:
+            chars.append(_enc_delta(a - x, alph))
+            chars.append(_enc_delta(b - y, alph))
+            x, y = a, b
+        arc_strs.append("".join(chars))
+    return "!".join(arc_strs), packed_rows
 
 
 def write_regions(file, key, rows):
-    # 两个经典脚本均可独立加载，解码函数限定在各自的 map 回调中。
-    file.write(f"globalThis.BandoriMap.{key} = [\n")
-    for row in rows:
-        packed = dict(row, d=encode_path(row["d"]))
-        file.write("  " + json.dumps(packed, ensure_ascii=False, separators=(",", ":")) + ",\n")
-    file.write("""].map(row => {
-  const s = row.d, len = s.length;
-  let i = 0, out = "";
-  while (i < len) {
-    let x = 0, y = 0, first = true;
-    while (i < len && s.charCodeAt(i) !== 33) {
-      let v = 0, sh = 0, p;
-      do { p = s.charCodeAt(i++) - 35; v |= (p & 31) << sh; sh += 5; } while (p >= 32);
-      x += (v >>> 1) ^ -(v & 1);
-      v = 0; sh = 0;
-      do { p = s.charCodeAt(i++) - 35; v |= (p & 31) << sh; sh += 5; } while (p >= 32);
-      y += (v >>> 1) ^ -(v & 1);
-      out += (first ? "M" : " ") + (x / 10) + "," + (y / 10);
-      first = false;
+    # 两个经典脚本均可独立加载，共享弧段解码函数限定在各自的 IIFE 中。
+    arcs_str, packed_rows = pack_shared_arcs(rows)
+    file.write(f"globalThis.BandoriMap.{key} = (function() {{\n")
+    file.write("  const s = " + json.dumps(arcs_str, ensure_ascii=False) + ", arcs = [];\n")
+    file.write("  for (let i = 0, len = s.length, x = 0, y = 0; i < len; ) {\n")
+    file.write("    const pts = [];\n")
+    file.write("    while (i < len && s.charCodeAt(i) !== 33) {\n")
+    file.write("      let v = 0, sh = 0, c, p;\n")
+    file.write("      for (;;) { c = s.charCodeAt(i++); p = c - 35 - (c > 92 ? 1 : 0); if (p < 58) { v |= p << sh; break; } v |= (p - 58) << sh; sh += 5; }\n")
+    file.write("      x += (v >>> 1) ^ -(v & 1);\n")
+    file.write("      v = 0; sh = 0;\n")
+    file.write("      for (;;) { c = s.charCodeAt(i++); p = c - 35 - (c > 92 ? 1 : 0); if (p < 58) { v |= p << sh; break; } v |= (p - 58) << sh; sh += 5; }\n")
+    file.write("      y += (v >>> 1) ^ -(v & 1);\n")
+    file.write("      pts.push((x / 10) + ',' + (y / 10));\n")
+    file.write("    }\n")
+    file.write("    arcs.push(pts);\n")
+    file.write("    if (i < len) i++;\n")
+    file.write("  }\n")
+    file.write("  return [\n")
+    for row in packed_rows:
+        file.write("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) + ",\n")
+    file.write("""  ].map(row => {
+    let out = "";
+    for (const entry of row.a) {
+      const hasRot = Array.isArray(entry[0]);
+      const segs = hasRot ? entry[0] : entry;
+      const rot = hasRot ? entry[1] : 0;
+      const pts = [];
+      for (const idx of segs) {
+        const a = idx >= 0 ? arcs[idx] : arcs[~idx];
+        if (idx >= 0) { for (let k = 0, n = a.length - 1; k < n; k++) pts.push(a[k]); }
+        else { for (let k = a.length - 1; k > 0; k--) pts.push(a[k]); }
+      }
+      if (rot) {
+        out += "M" + pts.slice(rot).concat(pts.slice(0, rot)).join(" ") + "Z";
+      } else {
+        out += "M" + pts.join(" ") + "Z";
+      }
     }
-    out += "Z";
-    if (i < len) i++;
-  }
-  row.d = out;
-  return row;
-});
+    delete row.a;
+    row.d = out;
+    return row;
+  });
+})();
 """)
 
 
-if __name__ == "__main__":
-    from build_local_data import build_local_data
-
-    provinces, cities, parents, mainland_fit, inset_fit = build(Path(sys.argv[1]), district_names(Path(sys.argv[2])))
-    root = Path(__file__).resolve().parents[1]
-    output = root / "map-data.js"
-    directory = build_districts(Path(sys.argv[3]), root / "districts", parents, mainland_fit, inset_fit)
-    banner = "// Generated by tools/build_map.py from cn-atlas 0.1.2, china-division 2.7.0 and Rui Cheng's CTAmap (2023). See README.md.\n"
-    with output.open("w", encoding="utf-8", newline="\n") as file:
-        file.write(banner)
-        file.write("const BandoriMap = {\n")
-        file.write("  districts: {\n")
-        for parent, names in directory.items():
-            file.write(f'    "{parent}": ' + json.dumps(names, ensure_ascii=False, separators=(",", ":")) + ",\n")
-        file.write("  },\n")
-        for key, rows in [("provinces", provinces), ("cities", cities)]:
-            file.write(f"  {key}: [\n")
-            for row in rows:
-                file.write("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) + ",\n")
-            file.write("  ],\n")
-        file.write("};\nif (typeof module !== 'undefined') module.exports = BandoriMap;\n")
+def write_split_files(root, banner, provinces, cities, directory):
     with (root / "provinces-data.js").open("w", encoding="utf-8", newline="\n") as file:
         file.write(banner)
         file.write("globalThis.BandoriMap = globalThis.BandoriMap || {};\n")
@@ -245,4 +321,36 @@ if __name__ == "__main__":
         file.write("};\n")
         write_regions(file, "cities", cities)
         file.write("if (typeof module !== 'undefined') module.exports = { districts: globalThis.BandoriMap.districts, cities: globalThis.BandoriMap.cities };\n")
-    build_local_data(root)
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[1]
+    banner = "// Generated by tools/build_map.py from cn-atlas 0.1.2, china-division 2.7.0 and Rui Cheng's CTAmap (2023). See README.md.\n"
+    if len(sys.argv) == 2 and sys.argv[1] == "--repack":
+        import subprocess
+        data = json.loads(subprocess.check_output(
+            ["node", "-e", "console.log(JSON.stringify(require('./map-data.js')))"],
+            cwd=root,
+        ))
+        write_split_files(root, banner, data["provinces"], data["cities"], data["districts"])
+    else:
+        from build_local_data import build_local_data
+
+        provinces, cities, parents, mainland_fit, inset_fit = build(Path(sys.argv[1]), district_names(Path(sys.argv[2])))
+        output = root / "map-data.js"
+        directory = build_districts(Path(sys.argv[3]), root / "districts", parents, mainland_fit, inset_fit)
+        with output.open("w", encoding="utf-8", newline="\n") as file:
+            file.write(banner)
+            file.write("const BandoriMap = {\n")
+            file.write("  districts: {\n")
+            for parent, names in directory.items():
+                file.write(f'    "{parent}": ' + json.dumps(names, ensure_ascii=False, separators=(",", ":")) + ",\n")
+            file.write("  },\n")
+            for key, rows in [("provinces", provinces), ("cities", cities)]:
+                file.write(f"  {key}: [\n")
+                for row in rows:
+                    file.write("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) + ",\n")
+                file.write("  ],\n")
+            file.write("};\nif (typeof module !== 'undefined') module.exports = BandoriMap;\n")
+        write_split_files(root, banner, provinces, cities, directory)
+        build_local_data(root)

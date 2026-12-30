@@ -1,21 +1,7 @@
 @font-face {
-  font-family: "Roboto";
-  src: url("./vendor/roboto-latin.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Noto Sans SC UI";
-  src: url("./vendor/noto-sans-sc-ui.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
-
-@font-face {
   font-family: "Noto Sans SC";
   src: url("./vendor/noto-sans-sc.woff2") format("woff2");
-  font-weight: 100 900;
+  font-weight: 400 700;
   font-display: swap;
 }
 
@@ -624,6 +610,7 @@ md-outlined-select:not(:defined) { height: 56px; }
   max-width: calc(50vw - 24px);
   pointer-events: none;
   opacity: 0;
+  visibility: visible;
   z-index: 30;
   padding: 8px 12px;
   border-radius: 12px;
@@ -1292,6 +1279,7 @@ md-outlined-select:not(:defined) { height: 56px; }
   background: var(--md-sys-color-surface-container-high);
   --md-elevation-level: 3;
   opacity: 0;
+  visibility: visible;
   /* 50% 跟随气泡宽高变化，切换群聊或字体加载后仍能完整显示详情按钮。 */
   translate: clamp(50% + 12px, var(--bubble-x, 0px), 100vw - 50% - 12px)
     clamp(50% + 12px, var(--bubble-y, 0px), var(--bubble-vh) - 50% - 12px);
