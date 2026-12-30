@@ -1740,7 +1740,7 @@ md-outlined-select:not(:defined) { height: 56px; }
 }
 
 /* ================== 响应式适配 ================== */
-@media (max-width: 1239px) {
+@media (max-width: 1239px), (max-height: 639px) {
   #introCard.intro-pending { visibility: hidden; }
 }
 

@@ -323,6 +323,25 @@ function syncToggleButtonState(btn, active) {
   }
 }
 
+function closeDialog(dialog) {
+  if (!dialog) return;
+  if (typeof dialog.close === 'function') dialog.close();
+  else dialog.open = false;
+}
+
+function syncFilterChip(chip, selected, label) {
+  if (!chip) return;
+  const active = Boolean(selected);
+  if (chip.matches(':defined')) {
+    chip.selected = active;
+    if (label !== undefined) chip.label = label;
+  } else {
+    chip.toggleAttribute('selected', active);
+    if (label !== undefined) chip.setAttribute('label', label);
+  }
+  chip.classList.toggle('active', active);
+}
+
 function selectRegion(region, globalSearch = false) {
   if ((region?.id || globalSearch) && !citySupportReady) ensureCitySupport();
   hideMapBubble();
@@ -331,8 +350,7 @@ function selectRegion(region, globalSearch = false) {
   State.mapViewState?.highlight();
 
   const search = document.getElementById('globalSearchBtn');
-  search.selected = globalSearch;
-  search.classList.toggle('active', globalSearch);
+  syncFilterChip(search, globalSearch);
   search.setAttribute('aria-pressed', String(globalSearch));
   syncToggleButtonState(document.getElementById('overseasToggleBtn'), region?.name === '海外');
   syncToggleButtonState(document.getElementById('nonRegionalToggleBtn'), region?.name === '非地区');
@@ -381,9 +399,7 @@ function updateSortButtonView() {
     const field = btn.getAttribute('data-sort-field') || (btn.getAttribute('data-sort') || '').split('_')[0];
     const targetConfig = sortConfig[field];
     if (!targetConfig) return;
-    btn.label = targetConfig.text;
-    btn.selected = targetConfig.active;
-    btn.classList.toggle('active', targetConfig.active);
+    syncFilterChip(btn, targetConfig.active, targetConfig.text);
     btn.setAttribute('data-sort', targetConfig.value);
   });
 }
@@ -1824,9 +1840,10 @@ function bindAllStaticEvents() {
     else selectRegion({ name: '非地区' });
   });
   const calendarModal = document.getElementById('calendarModal');
+  let calendarBooting = false;
   document.getElementById('calendarModalClose')?.addEventListener('click', () => {
-    // 日历脚本下载中或下载失败时，关闭按钮也必须可用。
-    if (!globalThis.openBandoriCalendar) calendarModal.open = false;
+    // 日历脚本或 Material 对话框未就绪时，关闭按钮也必须可用。
+    if (!globalThis.openBandoriCalendar || !calendarModal?.matches(':defined')) closeDialog(calendarModal);
   });
   document.getElementById('calendarToggleBtn')?.addEventListener('click', async () => {
     if (typeof globalThis.openBandoriCalendar === 'function') return;
@@ -1834,12 +1851,16 @@ function bindAllStaticEvents() {
     const list = document.getElementById('calendarEventList');
     if (list) list.innerHTML = '<div class="calendar-empty">正在加载活动数据…</div>';
     calendarModal.open = true;
+    if (calendarBooting) return;
+    calendarBooting = true;
     try {
-      await loadScriptOnce('./calendar.js?v=7');
+      await loadScriptOnce('./calendar.js?v=8');
       if (calendarModal.open) globalThis.openBandoriCalendar?.();
     } catch (error) {
       console.warn('活动日历脚本加载失败', error);
       if (list) list.innerHTML = '<div class="calendar-empty">活动日历加载失败，请稍后重试。</div>';
+    } finally {
+      calendarBooting = false;
     }
   });
 
@@ -1897,7 +1918,7 @@ function bindAllStaticEvents() {
     }
     if (feedbackModal) feedbackModal.open = true;
   });
-  document.getElementById('feedbackModalClose')?.addEventListener('click', () => feedbackModal?.close?.());
+  document.getElementById('feedbackModalClose')?.addEventListener('click', () => closeDialog(feedbackModal));
 
   // 8. 右键菜单拦截
   document.addEventListener('contextmenu', (e) => {
@@ -1928,11 +1949,15 @@ function bindAllStaticEvents() {
       }
     }
   }, true);
-  document.addEventListener('click', (e) => { if (e.target !== refreshBtn) refreshBtn?.classList.remove('show'); }, true);
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('#refreshApiBtn')) refreshBtn?.classList.remove('show');
+  }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    // Material 升级前没有原生 dialog 处理 Esc，撤销待打开的日历。
-    if (calendarModal.open && !calendarModal.matches(':defined')) calendarModal.open = false;
+    // Material 升级前没有原生 dialog 处理 Esc，撤销所有待打开的弹窗。
+    document.querySelectorAll('md-dialog:not(:defined)').forEach(dialog => {
+      if (dialog.open) dialog.open = false;
+    });
     refreshBtn?.classList.remove('show');
     if (State.activeBubbleState) hideMapBubble();
   });
@@ -1951,7 +1976,7 @@ function bindAllStaticEvents() {
       if (modal) modal.open = true;
     }
   });
-  document.getElementById('easterModalClose')?.addEventListener('click', () => document.getElementById('easterModal')?.close?.());
+  document.getElementById('easterModalClose')?.addEventListener('click', () => closeDialog(document.getElementById('easterModal')));
 
   // 10. 移动端防缩放与边缘回弹 (Passive 事件优化)
   document.addEventListener('touchmove', (e) => { if (Utils.isMobileViewport() && e.touches.length >= 2 && !e.target.closest('#map')) e.preventDefault(); }, { passive: false });

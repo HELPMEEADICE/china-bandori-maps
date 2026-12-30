@@ -72,8 +72,14 @@
     }
   }
 
+  function closeDialog(modal) {
+    if (!modal) return;
+    if (typeof modal.close === 'function') modal.close();
+    else modal.open = false;
+  }
+
   function closeCalendar() {
-    els.calendarModal?.close?.();
+    closeDialog(els.calendarModal);
   }
 
   function openPoster(eventData) {
@@ -82,8 +88,12 @@
     els.eventPosterText.textContent = eventData.raw_text || '';
     const imageFile = String(eventData.image || '').trim();
     if (imageFile) {
+      const nextSrc = `./images/${imageFile}`;
+      if (els.eventPosterImage.getAttribute('src') !== nextSrc) {
+        els.eventPosterImage.removeAttribute('src');
+        els.eventPosterImage.src = nextSrc;
+      }
       els.eventPosterImage.hidden = false;
-      els.eventPosterImage.src = `./images/${imageFile}`;
     } else {
       els.eventPosterImage.hidden = true;
       els.eventPosterImage.removeAttribute('src');
@@ -92,7 +102,7 @@
   }
 
   function closePoster() {
-    els.eventPosterModal?.close?.();
+    closeDialog(els.eventPosterModal);
   }
 
   function renderSelectedDayEvents(dateKey, eventMap) {

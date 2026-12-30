@@ -68,13 +68,54 @@ async function checkCalendar(hold, closeButton) {
   await page.close();
 }
 
+async function checkPreUpgradeDialogsAndRefresh() {
+  const { page, release } = await openPage('**/vendor/map-ui.min.js*');
+  // 反馈弹窗在组件未升级时应可被关闭按钮和 Esc 撤销。
+  await page.evaluate(() => document.getElementById('feedbackModalBtn').click());
+  assert.equal(await page.evaluate(() => document.getElementById('feedbackModal').open), true);
+  await page.evaluate(() => document.getElementById('feedbackModalClose').click());
+  assert.equal(await page.evaluate(() => document.getElementById('feedbackModal').open), false, '未升级时关闭按钮应能关闭反馈弹窗');
+  await page.evaluate(() => document.getElementById('feedbackModalBtn').click());
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.getElementById('feedbackModal').open), false, '未升级时 Esc 应能关闭反馈弹窗');
+
+  // calendar.js 先于 map-ui.min.js 加载完成后，关闭按钮也必须生效。
+  await page.locator('#calendarToggleBtn').click();
+  await page.waitForFunction(() => typeof window.openBandoriCalendar === 'function');
+  await page.evaluate(() => document.getElementById('calendarModalClose').click());
+  assert.equal(await page.evaluate(() => document.getElementById('calendarModal').open), false, '日历先于组件库就绪时关闭按钮应能关闭日历');
+
+  release();
+  await page.waitForFunction(() => customElements.get('md-dialog') && customElements.get('md-filled-button'));
+  assert.equal(await page.evaluate(() => document.getElementById('feedbackModal').open), false);
+  assert.equal(await page.evaluate(() => document.getElementById('calendarModal').open), false);
+
+  // 右键刷新按钮点击内部文字时，不应被捕获阶段隐藏，应先显示刷新中再关闭。
+  await page.locator('#map').click({ button: 'right', position: { x: 160, y: 120 } });
+  await page.waitForSelector('#refreshApiBtn.show');
+  const stayedVisible = await page.evaluate(() => {
+    const btn = document.getElementById('refreshApiBtn');
+    const orig = window.reloadBandoriData;
+    let releaseReload;
+    window.reloadBandoriData = () => new Promise(r => { releaseReload = r; });
+    btn.querySelector('.btn-label').click();
+    const visible = btn.classList.contains('show') && btn.querySelector('.btn-label').textContent.includes('刷新中');
+    releaseReload?.();
+    window.reloadBandoriData = orig;
+    return visible;
+  });
+  assert.equal(stayedVisible, true, '点击刷新按钮文字时应保持可见并显示刷新中');
+  await page.close();
+}
+
 try {
   await checkBubble();
   await checkCalendar('**/calendar.js*', true);
   await checkCalendar('**/calendar.js*', false);
   await checkCalendar('**/vendor/map-ui.min.js*', false);
+  await checkPreUpgradeDialogsAndRefresh();
   assert.deepEqual(errors, []);
-  console.log('通过窄屏气泡切换、详情按钮与慢速日历关闭和重开测试。');
+  console.log('通过窄屏气泡切换、详情按钮、慢速弹窗关闭与刷新按钮测试。');
 } finally {
   await browser.close();
 }
