@@ -97,15 +97,9 @@ function hitCityMarker(layout, x, y) {
   }
 }
 
-// 离屏精灵图集缓存已排版描边的地名与徽标，缩放/拖动时用 drawImage 替代每帧上千次 HarfBuzz 文本整形。
+// 多页离屏精灵图集缓存已排版描边的地名与徽标，缩放/拖动时用 drawImage 替代每帧文本整形。
 const atlasCache = new WeakMap();
-function getMarkerAtlas(ctx, colors, dx, dy) {
-  if (typeof document === 'undefined' || typeof ctx.drawImage !== 'function' || !colors.font) return null;
-  const key = `${dx}|${dy}|${colors.primary}|${colors.onPrimary}|${colors.border}|${colors.text}|${colors.font}`;
-  let atlas = atlasCache.get(ctx);
-  if (atlas && atlas.key === key) return atlas;
-  const logicalW = 1024;
-  const logicalH = 640;
+function createAtlasPage(logicalW, logicalH, dx, dy) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(logicalW * dx);
   canvas.height = Math.ceil(logicalH * dy);
@@ -115,64 +109,164 @@ function getMarkerAtlas(ctx, colors, dx, dy) {
   actx.textAlign = 'center';
   actx.textBaseline = 'middle';
   actx.lineJoin = 'round';
+  return { canvas, ctx: actx, x: 0, y: 0, rowH: 0, curFont: '' };
+}
+
+function getMarkerAtlas(ctx, colors, dx, dy) {
+  if (typeof document === 'undefined' || typeof ctx.drawImage !== 'function' || !colors.font) return null;
+  const key = `${dx}|${dy}|${colors.primary}|${colors.onPrimary}|${colors.border}|${colors.text}|${colors.font}`;
+  let atlas = atlasCache.get(ctx);
+  if (atlas && atlas.key === key) return atlas;
+  const logicalW = 1024;
+  const logicalH = 640;
+  const page = createAtlasPage(logicalW, logicalH, dx, dy);
+  if (!page) return null;
   atlas = {
-    key, canvas, ctx: actx, dx, dy, logicalW, logicalH,
-    x: 0, y: 0, rowH: 0, full: false,
+    key, pages: [page], page, dx, dy, logicalW, logicalH, full: false,
     labels: new Map(), badges: new Map(), colors
   };
   atlasCache.set(ctx, atlas);
   return atlas;
 }
 
-function ensureLabelSprite(atlas, name, fast) {
-  let sp = atlas.labels.get(name);
-  if (sp !== undefined) return sp;
-  if (atlas.full) return null;
-  const actx = atlas.ctx;
-  const labelFont = `600 12px ${atlas.colors.font}`;
-  if (atlas.curFont !== labelFont) {
-    actx.font = labelFont;
-    atlas.curFont = labelFont;
+function allocAtlasSlot(atlas, tw, th) {
+  let p = atlas.page;
+  if (p.x + tw > atlas.logicalW) {
+    p.x = 0;
+    p.y += p.rowH;
+    p.rowH = 0;
   }
-  // 地名均为全角汉字，宽度与碰撞布局保持一致，避免逐个触发字体测量。
-  const tw = name.length * 12 + 8;
-  const th = 20;
-  if (atlas.x + tw > atlas.logicalW) {
-    atlas.x = 0;
-    atlas.y += atlas.rowH;
-    atlas.rowH = 0;
+  if (p.y + th > atlas.logicalH) {
+    if (atlas.pages.length >= 4) {
+      atlas.full = true;
+      return null;
+    }
+    const next = createAtlasPage(atlas.logicalW, atlas.logicalH, atlas.dx, atlas.dy);
+    if (!next) {
+      atlas.full = true;
+      return null;
+    }
+    atlas.pages.push(next);
+    atlas.page = next;
+    p = next;
   }
-  if (atlas.y + th > atlas.logicalH) {
-    atlas.full = true;
-    return null;
-  }
-  const lx = atlas.x, ly = atlas.y;
-  const cx = lx + tw / 2, cy = ly + th / 2;
-  if (fast) {
-    // 利用 GPU 字形缓存绘制外沿，避免首次缩放时对数百个汉字同步计算矢量描边路径。
-    actx.fillStyle = atlas.colors.border;
-    actx.fillText(name, cx - 1.25, cy);
-    actx.fillText(name, cx + 1.25, cy);
-    actx.fillText(name, cx, cy - 1.25);
-    actx.fillText(name, cx, cy + 1.25);
-    actx.fillStyle = atlas.colors.text;
-    actx.fillText(name, cx, cy);
-  } else {
-    actx.strokeStyle = atlas.colors.border;
-    actx.lineWidth = 3;
-    actx.strokeText(name, cx, cy);
-    actx.fillStyle = atlas.colors.text;
-    actx.fillText(name, cx, cy);
-  }
+  const lx = p.x, ly = p.y;
+  p.x += tw;
+  if (th > p.rowH) p.rowH = th;
+  return { page: p, lx, ly };
+}
+
+function getHaloScratch(atlas) {
+  if (atlas.scratch) return atlas.scratch;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(atlas.logicalW * atlas.dx);
+  canvas.height = Math.ceil(atlas.logicalH * atlas.dy);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.scale(atlas.dx, atlas.dy);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  atlas.scratch = { canvas, ctx, curFont: '' };
+  return atlas.scratch;
+}
+
+function bakeLabelBatch(atlas, names, fast) {
+  if (!names.length || atlas.full) return 0;
   const dx = atlas.dx, dy = atlas.dy;
-  const sx = Math.floor(lx * dx), sy = Math.floor(ly * dy);
-  const sw = Math.ceil((lx + tw) * dx) - sx;
-  const sh = Math.ceil((ly + th) * dy) - sy;
-  sp = { sx, sy, sw, sh, ox: cx * dx - sx, oy: cy * dy - sy };
-  atlas.labels.set(name, sp);
-  atlas.x += tw;
-  if (th > atlas.rowH) atlas.rowH = th;
-  return sp;
+  const th = 20;
+  const labelFont = `600 12px ${atlas.colors.font}`;
+  const groups = new Map();
+  let baked = 0;
+  for (let i = 0, n = names.length; i < n; i++) {
+    const name = names[i];
+    if (atlas.labels.has(name)) continue;
+    // 地名均为全角汉字，宽度与碰撞布局保持一致，避免逐个触发字体测量。
+    const tw = name.length * 12 + 8;
+    const slot = allocAtlasSlot(atlas, tw, th);
+    if (!slot) break;
+    const { page, lx, ly } = slot;
+    const cx = lx + tw / 2, cy = ly + th / 2;
+    const sx = Math.floor(lx * dx), sy = Math.floor(ly * dy);
+    const sw = Math.ceil((lx + tw) * dx) - sx;
+    const sh = Math.ceil((ly + th) * dy) - sy;
+    const sp = { page: page.canvas, sx, sy, sw, sh, ox: cx * dx - sx, oy: cy * dy - sy };
+    atlas.labels.set(name, sp);
+    let info = groups.get(page);
+    if (!info) {
+      info = { list: [], minY: ly, maxY: ly + th };
+      groups.set(page, info);
+    } else {
+      if (ly < info.minY) info.minY = ly;
+      if (ly + th > info.maxY) info.maxY = ly + th;
+    }
+    info.list.push(name, cx, cy);
+    baked++;
+  }
+  const scratch = fast ? getHaloScratch(atlas) : null;
+  // 按页集中排版：批量场景仅做 1 趟 fillText，再用离屏贴图 4 向偏置合成外沿并着色，减少 80% 文本整形。
+  for (const [page, { list, minY, maxY }] of groups) {
+    const actx = page.ctx;
+    if (fast && scratch && list.length >= 12) {
+      const sctx = scratch.ctx;
+      const py0 = Math.max(0, Math.floor((minY - 2) * dy));
+      const py1 = Math.min(scratch.canvas.height, Math.ceil((maxY + 2) * dy));
+      const ph = py1 - py0;
+      const ly0 = py0 / dy, lh = ph / dy;
+      sctx.save();
+      sctx.resetTransform();
+      sctx.clearRect(0, py0, scratch.canvas.width, ph);
+      sctx.restore();
+      if (scratch.curFont !== labelFont) {
+        sctx.font = labelFont;
+        scratch.curFont = labelFont;
+      }
+      sctx.fillStyle = atlas.colors.border;
+      for (let i = 0; i < list.length; i += 3) {
+        sctx.fillText(list[i], list[i + 1], list[i + 2]);
+      }
+      const sw = scratch.canvas.width;
+      const lw = sw / dx;
+      actx.drawImage(scratch.canvas, 0, py0, sw, ph, -1.25, ly0, lw, lh);
+      actx.drawImage(scratch.canvas, 0, py0, sw, ph, 1.25, ly0, lw, lh);
+      actx.drawImage(scratch.canvas, 0, py0, sw, ph, 0, ly0 - 1.25, lw, lh);
+      actx.drawImage(scratch.canvas, 0, py0, sw, ph, 0, ly0 + 1.25, lw, lh);
+      sctx.globalCompositeOperation = 'source-in';
+      sctx.fillStyle = atlas.colors.text;
+      sctx.fillRect(0, ly0, lw, lh);
+      sctx.globalCompositeOperation = 'source-over';
+      actx.drawImage(scratch.canvas, 0, py0, sw, ph, 0, ly0, lw, lh);
+      continue;
+    }
+    if (page.curFont !== labelFont) {
+      actx.font = labelFont;
+      page.curFont = labelFont;
+    }
+    if (fast) {
+      actx.fillStyle = atlas.colors.border;
+      for (let i = 0; i < list.length; i += 3) {
+        const name = list[i], cx = list[i + 1], cy = list[i + 2];
+        actx.fillText(name, cx - 1.25, cy);
+        actx.fillText(name, cx + 1.25, cy);
+        actx.fillText(name, cx, cy - 1.25);
+        actx.fillText(name, cx, cy + 1.25);
+      }
+      actx.fillStyle = atlas.colors.text;
+      for (let i = 0; i < list.length; i += 3) {
+        actx.fillText(list[i], list[i + 1], list[i + 2]);
+      }
+    } else {
+      actx.strokeStyle = atlas.colors.border;
+      actx.lineWidth = 3;
+      for (let i = 0; i < list.length; i += 3) {
+        actx.strokeText(list[i], list[i + 1], list[i + 2]);
+      }
+      actx.fillStyle = atlas.colors.text;
+      for (let i = 0; i < list.length; i += 3) {
+        actx.fillText(list[i], list[i + 1], list[i + 2]);
+      }
+    }
+  }
+  return baked;
 }
 
 function ensureBadgeSprite(atlas, isDistrict, radius, text) {
@@ -181,22 +275,15 @@ function ensureBadgeSprite(atlas, isDistrict, radius, text) {
   if (sp !== undefined) return sp;
   if (atlas.full) return null;
   const sz = radius * 2 + 4;
-  if (atlas.x + sz > atlas.logicalW) {
-    atlas.x = 0;
-    atlas.y += atlas.rowH;
-    atlas.rowH = 0;
-  }
-  if (atlas.y + sz > atlas.logicalH) {
-    atlas.full = true;
-    return null;
-  }
-  const actx = atlas.ctx;
+  const slot = allocAtlasSlot(atlas, sz, sz);
+  if (!slot) return null;
+  const { page, lx, ly } = slot;
+  const actx = page.ctx;
   const badgeFont = `700 10px ${atlas.colors.font}`;
-  if (atlas.curFont !== badgeFont) {
+  if (page.curFont !== badgeFont) {
     actx.font = badgeFont;
-    atlas.curFont = badgeFont;
+    page.curFont = badgeFont;
   }
-  const lx = atlas.x, ly = atlas.y;
   const cx = lx + sz / 2, cy = ly + sz / 2;
   actx.lineWidth = 1.5;
   actx.fillStyle = isDistrict ? atlas.colors.border : atlas.colors.primary;
@@ -211,10 +298,8 @@ function ensureBadgeSprite(atlas, isDistrict, radius, text) {
   const sx = Math.floor(lx * dx), sy = Math.floor(ly * dy);
   const sw = Math.ceil((lx + sz) * dx) - sx;
   const sh = Math.ceil((ly + sz) * dy) - sy;
-  sp = { sx, sy, sw, sh, ox: cx * dx - sx, oy: cy * dy - sy };
+  sp = { page: page.canvas, sx, sy, sw, sh, ox: cx * dx - sx, oy: cy * dy - sy };
   atlas.badges.set(key, sp);
-  atlas.x += sz;
-  if (sz > atlas.rowH) atlas.rowH = sz;
   return sp;
 }
 
@@ -225,7 +310,12 @@ function prewarmMarkerLabels(ctx, markers, colors, dx, dy, startIdx, budgetMs = 
   const deadline = performance.now() + budgetMs;
   let i = startIdx;
   while (i < markers.length) {
-    ensureLabelSprite(atlas, markers[i++].name, true);
+    const batch = [];
+    while (i < markers.length && batch.length < 16) {
+      const name = markers[i++].name;
+      if (!atlas.labels.has(name)) batch.push(name);
+    }
+    if (batch.length) bakeLabelBatch(atlas, batch, true);
     if (atlas.full || performance.now() >= deadline) break;
   }
   return i;
@@ -258,8 +348,8 @@ function drawCityMarkers(ctx, layout, frame, dx, dy) {
   if (fontPending) return drawMarkersDirect(ctx, visible, visible, colors, true, true);
   const atlas = getMarkerAtlas(ctx, colors, dx, dy);
   if (atlas) {
-    // 阶段一：先集中补齐缺失精灵，避免写入 atlas 与 drawImage 交替触发 GPU 渲染目标切换。
-    let baked = 0;
+    // 阶段一：分批补齐缺失徽标与地名精灵，避免字体切换抖动和读写交替。
+    const missingLabels = [];
     const maxBakePerMovingFrame = 24;
     for (let i = 0, n = visible.length; i < n; i++) {
       const m = visible[i];
@@ -267,14 +357,16 @@ function drawCityMarkers(ctx, layout, frame, dx, dy) {
         const text = m.marker.count > 99 ? '99+' : String(m.marker.count);
         ensureBadgeSprite(atlas, !!m.marker.parentId, m.radius, text);
       }
-      if (m.textY !== undefined && !atlas.labels.has(m.marker.name) && (!moving || baked < maxBakePerMovingFrame)) {
-        if (ensureLabelSprite(atlas, m.marker.name, moving || visible.length > 32)) baked++;
+      if (m.textY !== undefined && !atlas.labels.has(m.marker.name) && (!moving || missingLabels.length < maxBakePerMovingFrame)) {
+        missingLabels.push(m.marker.name);
       }
     }
+    if (missingLabels.length) {
+      bakeLabelBatch(atlas, missingLabels, moving || visible.length > 32);
+    }
 
-    // 阶段二：统一从 GPU 纹理图集贴图，整帧零 FBO 交替切换、零每帧 HarfBuzz 文本整形。
+    // 阶段二：统一从 GPU 纹理图集贴图，整帧零 FBO 交替切换、零每帧文本整形。
     ctx.resetTransform();
-    const img = atlas.canvas;
     const fallbackBadges = [];
     const fallbackLabels = [];
     for (let i = 0, n = visible.length; i < n; i++) {
@@ -283,7 +375,7 @@ function drawCityMarkers(ctx, layout, frame, dx, dy) {
       const key = (m.marker.parentId ? 'd' : 'c') + m.radius + ':' + (m.marker.count > 99 ? '99+' : m.marker.count);
       const sp = atlas.badges.get(key);
       if (sp) {
-        ctx.drawImage(img, sp.sx, sp.sy, sp.sw, sp.sh, Math.round(m.x * dx - sp.ox), Math.round(m.y * dy - sp.oy), sp.sw, sp.sh);
+        ctx.drawImage(sp.page, sp.sx, sp.sy, sp.sw, sp.sh, Math.round(m.x * dx - sp.ox), Math.round(m.y * dy - sp.oy), sp.sw, sp.sh);
       } else {
         fallbackBadges.push(m);
       }
@@ -293,7 +385,7 @@ function drawCityMarkers(ctx, layout, frame, dx, dy) {
       if (m.textY === undefined) continue;
       const sp = atlas.labels.get(m.marker.name);
       if (sp) {
-        ctx.drawImage(img, sp.sx, sp.sy, sp.sw, sp.sh, Math.round(m.x * dx - sp.ox), Math.round(m.textY * dy - sp.oy), sp.sw, sp.sh);
+        ctx.drawImage(sp.page, sp.sx, sp.sy, sp.sw, sp.sh, Math.round(m.x * dx - sp.ox), Math.round(m.textY * dy - sp.oy), sp.sw, sp.sh);
       } else {
         fallbackLabels.push(m);
       }
@@ -386,66 +478,102 @@ function paintCityGeometry(ctx, transform, w, h, frame, model) {
   }
 
   const hasDistricts = !!(model.districts && model.districts.size > 0 && (level === 1 || level === 2));
-  let curFill = null;
-  let curStroke = colors.border;
-  let curLineWidth = -1;
-  ctx.strokeStyle = curStroke;
+  const visFilled = [];
+  const visEmpty = [];
+  const visDistrictParents = [];
+  let visSelected = null;
+  let visSansha = null;
 
   for (let i = 0, n = regions.length; i < n; i++) {
     const region = regions[i];
     const b = region.bounds;
     if (b[0] > right || b[2] < left || b[1] > bottom || b[3] < top) continue;
     const path = regionPath(region);
-    const children = hasDistricts && (level === 2 || region.id === 'cq') ? model.districts.get(region.id) : null;
-    const fillColor = region.id === selectedId ? colors.selected : region.count ? colors.fill : colors.empty;
-    if (curFill !== fillColor) {
-      ctx.fillStyle = fillColor;
-      curFill = fillColor;
+    if (region.id === selectedId) visSelected = [region, path];
+    else if (region.count) visFilled.push(region, path);
+    else visEmpty.push(region, path);
+    if (region.id === '460300') visSansha = [region, path];
+    else if (hasDistricts && (level === 2 || region.id === 'cq')) {
+      const children = model.districts.get(region.id);
+      if (children) visDistrictParents.push(region, path, children);
     }
-    ctx.fill(path);
-    if (children) {
-      // 区县与市界的简化精度不同，沿底图市界裁切，避免覆盖邻市。
+  }
+
+  // 阶段一：按填充色分批填充全部可见城市，避免 fill/stroke 交替打断 GPU 批处理管线。
+  if (visFilled.length) {
+    ctx.fillStyle = colors.fill;
+    for (let i = 1, n = visFilled.length; i < n; i += 2) ctx.fill(visFilled[i]);
+  }
+  if (visEmpty.length) {
+    ctx.fillStyle = colors.empty;
+    for (let i = 1, n = visEmpty.length; i < n; i += 2) ctx.fill(visEmpty[i]);
+  }
+  if (visSelected) {
+    ctx.fillStyle = colors.selected;
+    ctx.fill(visSelected[1]);
+  }
+
+  // 阶段二：统一描边全部普通市界（单次管线切换）。
+  ctx.strokeStyle = colors.border;
+  ctx.lineWidth = moving ? hairline : 1.25 / k;
+  for (let i = 0, n = visFilled.length; i < n; i += 2) {
+    if (visFilled[i].id !== '460300') ctx.stroke(visFilled[i + 1]);
+  }
+  for (let i = 0, n = visEmpty.length; i < n; i += 2) {
+    if (visEmpty[i].id !== '460300') ctx.stroke(visEmpty[i + 1]);
+  }
+  if (visSelected && visSelected[0].id !== '460300') ctx.stroke(visSelected[1]);
+
+  if (visSansha) {
+    const [region, path] = visSansha;
+    // 南海岛礁面积极小，使用同色细描边保持清晰可见，避免被白边吞没。
+    ctx.strokeStyle = region.id === selectedId ? colors.selected : region.count ? colors.fill : colors.empty;
+    ctx.lineWidth = 0.65 / k;
+    ctx.stroke(path);
+    ctx.strokeStyle = colors.border;
+  }
+
+  // 阶段三：绘制可见的区县裁剪与内部边界，再加粗其外围市界。
+  if (visDistrictParents.length) {
+    const dw = moving ? hairline : 0.9 / k;
+    const parentW = moving ? hairline : 2 / k;
+    for (let p = 0, pn = visDistrictParents.length; p < pn; p += 3) {
+      const region = visDistrictParents[p];
+      const path = visDistrictParents[p + 1];
+      const children = visDistrictParents[p + 2];
+      const parentFill = region.id === selectedId ? colors.selected : region.count ? colors.fill : colors.empty;
       ctx.save();
       ctx.clip(path);
-      const dw = moving ? hairline : 0.9 / k;
       ctx.lineWidth = dw;
       ctx.strokeStyle = colors.border;
-      let dFill = curFill;
+      if (region.id !== selectedId) {
+        let dFill = null;
+        for (let j = 0, dn = children.length; j < dn; j++) {
+          const district = children[j];
+          const db = district.bounds;
+          if (db[0] > right || db[2] < left || db[1] > bottom || db[3] < top) continue;
+          const fc = district.id === selectedId ? colors.selected : district.count ? colors.fill : colors.empty;
+          if (fc !== parentFill) {
+            if (dFill !== fc) {
+              ctx.fillStyle = fc;
+              dFill = fc;
+            }
+            ctx.fill(regionPath(district));
+          }
+        }
+      }
       for (let j = 0, dn = children.length; j < dn; j++) {
         const district = children[j];
         const db = district.bounds;
         if (db[0] > right || db[2] < left || db[1] > bottom || db[3] < top) continue;
-        const area = regionPath(district);
-        if (region.id !== selectedId) {
-          const fc = district.id === selectedId ? colors.selected : district.count ? colors.fill : colors.empty;
-          if (dFill !== fc) {
-            ctx.fillStyle = fc;
-            dFill = fc;
-          }
-          ctx.fill(area);
-        }
-        ctx.stroke(area);
+        ctx.stroke(regionPath(district));
       }
       ctx.restore();
-      // restore 恢复了裁切前的样式，同步本地跟踪状态
-      curStroke = colors.border;
-      ctx.strokeStyle = curStroke;
-    }
-    if (region.id === '460300') {
-      // 南海岛礁面积极小，使用同色细描边保持清晰可见，避免被白边吞没。
-      ctx.strokeStyle = fillColor;
-      ctx.lineWidth = 0.65 / k;
-      ctx.stroke(path);
-      ctx.strokeStyle = colors.border;
-      curStroke = colors.border;
-      curLineWidth = -1;
-    } else {
-      const lw = moving ? hairline : (children ? 2 : 1.25) / k;
-      if (curLineWidth !== lw) {
-        ctx.lineWidth = lw;
-        curLineWidth = lw;
+      if (!moving) {
+        ctx.strokeStyle = colors.border;
+        ctx.lineWidth = parentW;
+        ctx.stroke(path);
       }
-      ctx.stroke(path);
     }
   }
 
@@ -460,7 +588,7 @@ function paintCityGeometry(ctx, transform, w, h, frame, model) {
     }
     ctx.stroke(path);
     if (moving && province.id !== selectedId) {
-      // 用紧邻的 3 趟细线形成 2px 省界，较 5 趟减少 40% 描边并保持与市界清晰区分。
+      // 用紧邻的 3 趟细线形成 2px 省界，走 GPU hairline 快速路径并保持与市界清晰区分。
       ctx.setTransform(kdx, 0, 0, kdy, xdx + 1, ydy);
       ctx.stroke(path);
       ctx.setTransform(kdx, 0, 0, kdy, xdx, ydy + 1);
@@ -494,6 +622,7 @@ function paintCityFrame(ctx, model, frame) {
   const moving = frame.settled === false;
   if (!moving || !model.drawMotion?.(ctx, frame, paintCityGeometry, model)) {
     paintCityGeometry(ctx, transform, w, h, frame, model);
+    if (!moving) model.drawMotion?.observe?.(transform, ctx, model, frame.level);
   }
   const dx = ctx.canvas.width / w, dy = ctx.canvas.height / h;
   ctx.setTransform(dx, 0, 0, dy, 0, 0);

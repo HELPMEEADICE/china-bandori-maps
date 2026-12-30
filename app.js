@@ -950,16 +950,16 @@ function viewportCanvas(width, height, className) {
   return canvas;
 }
 
-// 一张省市共用的离屏底图。预留拖动余量，只从高分辨率原图裁取，不放大上一帧。
-// 地名和徽标保持独立。停止手势时始终用精确变换重绘矢量边界。
+// 一张省市共用的离屏底图。根据缩放/拖动方向动态分配余量，尽量减少手势期间重绘。
+// 地名和徽标始终按本帧原生分辨率独立绘制，停止手势时用精确变换重绘矢量边界。
 function createMotionCache(w, h) {
-  let buffer, source;
+  let buffer, source, prev;
   function drawMotion(ctx, frame, paint, model) {
     const { transform: { x, y, k }, level, selectedId, colors } = frame;
     const { width, height } = ctx.canvas;
     // 高分屏缩减余量；缓存最多约 24 MB，超出预算或没有离屏上下文则直接绘制。
     const coverage = Math.min(1.4, Math.sqrt(6_000_000 / (width * height)));
-    if (coverage < 1.18 || Math.max(width, height) * coverage > 8192) return false;
+    if (coverage < 1.12 || Math.max(width, height) * coverage > 8192) return false;
     if (buffer === undefined) {
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(width * coverage);
@@ -974,22 +974,54 @@ function createMotionCache(w, h) {
       sx = source.x - x * ratio;
       sy = source.y - y * ratio;
     }
+    // 手势动画帧允许轻微上采样（<=16%），避免连续放大时高频重绘大离屏底图；停止手势立即精绘。
     if (!source || source.ctx !== ctx || source.model !== model || source.colors !== colors || source.level !== level ||
-        source.selectedId !== selectedId || ratio < 1 || sx < 0 || sy < 0 ||
+        source.selectedId !== selectedId || ratio < 0.84 || sx < 0 || sy < 0 ||
         sx + w * ratio > bw || sy + h * ratio > bh) {
-      ratio = 1 + (coverage - 1) * 0.45;
-      sx = (bw - w * ratio) / 2;
-      sy = (bh - h * ratio) / 2;
+      const sameScene = prev && prev.ctx === ctx && prev.model === model && prev.level === level;
+      const kRatio = sameScene ? k / prev.k : 1;
+      if (kRatio > 1.005) {
+        // 放大中：把大部分缓冲余量留给更高倍率采样，同时朝缩放焦点偏移减少偏心裁切。
+        ratio = 1 + (coverage - 1) * 0.9;
+        const maxSx = bw - w * ratio, maxSy = bh - h * ratio;
+        const fx = Math.max(0, Math.min(w, (prev.x * k - x * prev.k) / (k - prev.k)));
+        const fy = Math.max(0, Math.min(h, (prev.y * k - y * prev.k) / (k - prev.k)));
+        sx = maxSx * (1 - fx / w);
+        sy = maxSy * (1 - fy / h);
+      } else if (kRatio < 0.995) {
+        // 缩小中：保持 1:1 采样，将全部 coverage 余量留给周围视野，减少缩小重绘。
+        ratio = 1;
+        const maxSx = bw - w, maxSy = bh - h;
+        const fx = Math.max(0, Math.min(w, (prev.x * k - x * prev.k) / (k - prev.k)));
+        const fy = Math.max(0, Math.min(h, (prev.y * k - y * prev.k) / (k - prev.k)));
+        sx = maxSx * (fx / w);
+        sy = maxSy * (fy / h);
+      } else if (sameScene && (x !== prev.x || y !== prev.y)) {
+        // 纯拖动：保持 1:1 采样，将 80% 余量预留在前进方向。
+        ratio = 1;
+        const maxSx = bw - w, maxSy = bh - h;
+        const dx = x - prev.x, dy = y - prev.y;
+        sx = maxSx * (dx > 0 ? 0.8 : dx < 0 ? 0.2 : 0.5);
+        sy = maxSy * (dy > 0 ? 0.8 : dy < 0 ? 0.2 : 0.5);
+      } else {
+        ratio = 1 + (coverage - 1) * 0.45;
+        sx = (bw - w * ratio) / 2;
+        sy = (bh - h * ratio) / 2;
+      }
       source = { x: x * ratio + sx, y: y * ratio + sy, k: k * ratio, ctx, model, colors, level, selectedId };
       paint(buffer, source, bw, bh, frame, model);
     }
+    prev = { x, y, k, ctx, model, level };
     ctx.resetTransform();
     ctx.clearRect(0, 0, width, height);
     const dx = buffer.canvas.width / bw, dy = buffer.canvas.height / bh;
     ctx.drawImage(buffer.canvas, sx * dx, sy * dy, w * ratio * dx, h * ratio * dy, 0, 0, width, height);
     return true;
   }
-  drawMotion.invalidate = () => { source = null; };
+  drawMotion.observe = (transform, ctx, model, level) => {
+    prev = { x: transform.x, y: transform.y, k: transform.k, ctx, model, level };
+  };
+  drawMotion.invalidate = () => { source = null; prev = null; };
   return drawMotion;
 }
 
@@ -1028,11 +1060,33 @@ function createCityLayer(viewport, width, height, fitScale, drawMotion) {
   const labelFont = Array.from(document.fonts || []).find(face => face.family.replace(/["']/g, '') === 'Noto Sans SC');
   let fontPending = labelFont?.status === 'unloaded' || labelFont?.status === 'loading';
   const dx = canvas.width / width, dy = canvas.height / height;
-  // 利用切到市级前的几帧分批预热地名精灵图集，消除首次跨过 3 倍时的集中文字排版卡顿。
+  // 利用切到市级前的空闲帧分批预热地名精灵图集，消除首次跨过 3 倍时的集中文字排版卡顿。
   let nextLabel = 0;
+  let prewarmHandle = 0;
+  function cancelPrewarm() {
+    if (!prewarmHandle) return;
+    if (typeof cancelIdleCallback === 'function') cancelIdleCallback(prewarmHandle);
+    else clearTimeout(prewarmHandle);
+    prewarmHandle = 0;
+  }
+  function schedulePrewarm() {
+    if (prewarmHandle || fontPending || nextLabel >= markers.length || !canvas.isConnected) return;
+    const run = (deadline) => {
+      prewarmHandle = 0;
+      if (!canvas.isConnected || fontPending || nextLabel >= markers.length) return;
+      if (viewportNode.classList.contains('interacting')) return;
+      const budget = typeof deadline?.timeRemaining === 'function' ? Math.min(4, Math.max(1.5, deadline.timeRemaining() - 1)) : 2;
+      nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, budget);
+      if (nextLabel < markers.length) schedulePrewarm();
+    };
+    prewarmHandle = typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(run, { timeout: 200 })
+      : setTimeout(run, 16);
+  }
   function prepareLabels() {
     if (fontPending || nextLabel >= markers.length || cached) return;
     nextLabel = prewarmMarkerLabels(ctx, markers, colors, dx, dy, nextLabel, 2);
+    schedulePrewarm();
   }
 
   function setDistricts(incremental = false) {
@@ -1056,7 +1110,6 @@ function createCityLayer(viewport, width, height, fitScale, drawMotion) {
       }
     }
     if (incremental && !added) return false;
-    drawMotion.invalidate();
     model.districts = districts;
     const districtMarkers = [];
     for (const rows of districts.values()) {
@@ -1066,6 +1119,7 @@ function createCityLayer(viewport, width, height, fitScale, drawMotion) {
     }
     model.markers = markers.concat(districtMarkers.sort((a, b) => b.count - a.count));
     if (incremental && !visible) return false;
+    drawMotion.invalidate();
     // 分包返回时鼠标可能一直停在市内。保留坐标，在新边界绘制后重新命中。
     const pointer = lastPointerEvent;
     clearHover();
@@ -1109,6 +1163,7 @@ function createCityLayer(viewport, width, height, fitScale, drawMotion) {
   }
 
   function destroy() {
+    cancelPrewarm();
     clearHover();
     canvas.remove();
     hoverSvg.remove();
@@ -1190,11 +1245,14 @@ function createCityLayer(viewport, width, height, fitScale, drawMotion) {
   // 只为最终字体生成图集。下载期间先直接绘字，已缓存字体无需再重绘。
   if (fontPending) labelFont.load().catch(() => { /* 保留系统字体。 */ }).then(() => {
     fontPending = false;
-    if (!canvas.isConnected || !cached) return;
-    if (viewportNode.classList.contains('city-mode') && !viewportNode.classList.contains('interacting')) {
+    if (!canvas.isConnected) return;
+    if (cached && viewportNode.classList.contains('city-mode') && !viewportNode.classList.contains('interacting')) {
       update(d3.zoomTransform(viewportNode), true);
+    } else if (!cached) {
+      schedulePrewarm();
     }
   });
+  else schedulePrewarm();
   return { update, refresh, refreshCounts, setDistricts, clearHover, destroy, prepareLabels };
 }
 
@@ -1214,6 +1272,7 @@ function createProvinceLayer(svgEl, width, height, drawMotion) {
   function update(transform, settled = true) {
     if (settled || !drawMotion(ctx, { transform, colors }, paint)) {
       paint(ctx, transform, width, height);
+      if (settled) drawMotion.observe?.(transform, ctx, undefined, undefined);
     } else {
       const { x, y, k } = transform;
       ctx.setTransform(k * dx, 0, 0, k * dy, x * dx, y * dy);
@@ -1234,14 +1293,15 @@ function createProvinceLayer(svgEl, width, height, drawMotion) {
     ctx.lineWidth = 1.1;
     const left = -x / k, top = -y / k;
     const right = (width - x) / k, bottom = (height - y) / k;
+    const visible = [];
     for (let i = 0, n = provList.length; i < n; i++) {
       const province = provList[i];
       const b = province.bounds;
       if (b[0] > right || b[2] < left || b[1] > bottom || b[3] < top) continue;
-      const path = getProvincePath(province);
-      ctx.fill(path);
-      ctx.stroke(path);
+      visible.push(getProvincePath(province));
     }
+    for (let i = 0, n = visible.length; i < n; i++) ctx.fill(visible[i]);
+    for (let i = 0, n = visible.length; i < n; i++) ctx.stroke(visible[i]);
     // 重绘南海插图区域内的岛礁填充，避免省界描边吞没细小岛屿。
     if (850 <= right && 946 >= left && 540 <= bottom && 690 >= top) {
       ctx.save();
@@ -1284,12 +1344,26 @@ function bindMapZoom(viewport, svgEl, fitScale, width, height, centerX, visibleH
     animationTarget = null;
   }
 
+  let settledSvgTransform = null;
   function paint(settled) {
     frame = 0;
     const transform = d3.zoomTransform(node);
     if (!updateLevel(transform, settled)) {
-      geometry.setAttribute('transform', transform.toString());
+      if (settled || !settledSvgTransform) {
+        settledSvgTransform = transform;
+        if (svgEl.style.transform) svgEl.style.transform = '';
+        geometry.setAttribute('transform', transform.toString());
+      } else {
+        // 省级手势期间用 GPU 合成位移/缩放 SVG 徽标层，避免每帧触发 SVG 重排与文字重栅格化。
+        const s = transform.k / settledSvgTransform.k;
+        const tx = transform.x - settledSvgTransform.x * s;
+        const ty = transform.y - settledSvgTransform.y * s;
+        svgEl.style.transform = `translate3d(${tx}px,${ty}px,0) scale(${s})`;
+      }
       cache?.update(transform, settled);
+    } else if (svgEl.style.transform) {
+      svgEl.style.transform = '';
+      settledSvgTransform = null;
     }
     const bubble = State.activeBubbleState;
     if (bubble) placeMapBubble(bubble.anchorX, bubble.anchorY, transform);
@@ -1591,6 +1665,9 @@ function indexCitiesAndDistricts() {
 function ensureCitySupport() {
   if (citySupportReady) return Promise.resolve(true);
   if (citySupportPromise) return citySupportPromise;
+  // 按需进入市级/搜索时并行预载完整字体，避免首次跨入市级视图后因字体迟到触发二次全量重绘。
+  const mapFont = Array.from(document.fonts || []).find(face => face.family.replace(/["']/g, '') === 'Noto Sans SC');
+  if (mapFont && mapFont.status === 'unloaded') mapFont.load().catch(() => {});
   citySupportPromise = Promise.all([
     loadScriptOnce('./cities-data.js?v=3'),
     loadScriptOnce('./locations.js?v=1'),
